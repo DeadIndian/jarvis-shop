@@ -1,3 +1,5 @@
+// installable web app (browsers only allow this over HTTPS or on localhost)
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 // Mic -> 16 kHz mono WAV (works with Sarvam STT), and audio playback with browser-TTS fallback.
 export async function recordWav(stopSignal) {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
@@ -56,7 +58,6 @@ async function done(r) {
 }
 export const get = (u) => fetch(base() + u, { headers: hdr() }).then(done);
 export const post = (u, b) => fetch(base() + u, { method: "POST", headers: hdr({ "Content-Type": "application/json" }), body: JSON.stringify(b) }).then(done);
-export function events(on) { const t = token(); const es = new EventSource(base() + "/api/events" + (t ? "?t=" + encodeURIComponent(t) : "")); es.onmessage = (m) => { try { on(JSON.parse(m.data)); } catch {} }; return es; }
+export function events(on, online) { const t = token(); const es = new EventSource(base() + "/api/events" + (t ? "?t=" + encodeURIComponent(t) : "")); es.onmessage = (m) => { try { on(JSON.parse(m.data)); } catch {} }; es.onopen = () => online?.(true); es.onerror = () => online?.(false); return es; }
 export async function speakText(text, lang) { try { const r = await post("/api/tts", { text, lang }); say(r.audio, text, lang); } catch { say(null, text, lang); } }
 export function beep() { try { const a = new AudioContext(), o = a.createOscillator(), g = a.createGain(); o.connect(g); g.connect(a.destination); o.frequency.value = 880; g.gain.value = 0.2; o.start(); o.stop(a.currentTime + 0.25); } catch {} }
-export const goRole = () => { try { localStorage.removeItem("role"); sessionStorage.removeItem("role"); } catch {} location.href = "index.html"; };

@@ -1,157 +1,162 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chitragupta Kitchen</title>
-<style>
-:root{--bg:#0b1220;--card:#141c2e;--fg:#e8eefc;--mut:#8b97b5;--acc:#2dd4bf;--warn:#fbbf24;--bad:#f87171}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:18px system-ui,sans-serif;padding:14px}
-h1{margin:0;font-size:24px}.top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}.mut{color:var(--mut);font-size:15px}
-button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--acc);color:#04201c;font-weight:700;cursor:pointer}
-button.ghost{background:#26314d;color:var(--fg)}button.rec{background:var(--bad)}.sm{padding:6px 10px;font-size:13px}.hide{display:none!important}
-.pick button{display:block;width:100%;margin:10px 0;text-align:left;background:var(--card);color:var(--fg);padding:18px;font-size:20px;border:2px solid transparent}.pick button:hover{border-color:var(--acc)}
-.task{background:var(--card);border-radius:20px;padding:24px;margin:16px 0;border:3px solid var(--acc);text-align:center}.task .big{font-size:40px;font-weight:800;margin:8px 0}.task .for{font-size:24px;color:var(--warn)}
-.task .row{display:flex;gap:10px;justify-content:center;margin-top:18px;flex-wrap:wrap}.task .row button{font-size:22px;padding:16px 26px}
-.idle{background:var(--card);border-radius:20px;padding:28px;margin:16px 0;text-align:center}.start{font-size:26px;padding:22px 30px;width:100%;margin:20px 0}
-.strip{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px;margin:12px 0}.cf{background:var(--card);border-radius:14px;padding:10px 12px;font-size:15px}.cf b{font-size:17px}.on{color:var(--acc)}.off{color:var(--mut)}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin-top:12px}
-.o{background:var(--card);border-radius:16px;padding:16px;border:2px solid transparent}.o.cooking.first{border-color:var(--acc)}.o.ready{border-color:var(--warn)}
-.o b{font-size:30px}.t{float:right;font-variant-numeric:tabular-nums}.t.late{color:var(--bad)}
-.ln{display:flex;justify-content:space-between;align-items:center;margin:4px 0;gap:6px}.ln.done{opacity:.45;text-decoration:line-through}.ln button{padding:4px 12px}.tag{font-size:12px;background:#26314d;border-radius:8px;padding:2px 6px;margin-left:4px}
-.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chip{background:#1d2740;color:var(--fg);padding:6px 10px;border-radius:999px;font-size:14px;font-weight:500;cursor:pointer}.chip.offc{background:#4b1d1d;text-decoration:line-through}
-</style></head><body>
-<div class="top"><h1 id="title">👨‍🍳 Kitchen</h1><div><button class="ghost sm" id="switch">⇄ who am I</button> <button class="ghost sm" id="role">↩ role</button> <button class="ghost sm" id="srv">⚙ server</button></div></div>
-<p id="note" class="mut"></p>
-
-<div id="pick" class="pick hide"></div>
-
-<div id="chefView" class="hide">
-  <button id="startShift" class="start hide">▶ Start shift</button>
-  <div id="taskBox"></div>
-  <p style="text-align:center"><button class="ghost sm" id="endShift">End shift</button></p>
+<title>Chitragupta Kitchen</title><link rel="icon" href="favicon.svg"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#f5f9fc" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#07111f" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="theme.css"></head><body>
+<div class="app" id="app">
+  <div id="top"></div>
+  <div id="banners"></div>
+  <main class="scroll stack" id="main"></main>
+  <p class="small muted center hide" id="heard" style="padding:0 16px"></p>
+  <div class="dockrow hide" id="chefDock"><button class="mic md" id="micChef"></button><button class="btn success grow" id="done"></button></div>
+  <div class="dockrow hide" id="boardDock"><button class="mic md" id="micBoard"></button><span class="grow muted">Tap and say “order 104 ready” or “dosa ready”</span></div>
 </div>
-
-<div id="boardView" class="hide">
-  <div class="strip" id="chefStrip"></div>
-  <div class="chips" id="chips"></div>
-  <p><button id="talk">🎤 Hold & say “order 104 ready” / “dosa ready”</button> <span id="heard" class="mut"></span></p>
-  <div id="upcoming"></div>
-  <div class="grid" id="list"></div>
-</div>
-
 <script type="module">
-import { recordWav, say, post, get, setServer, events, speakText, beep, goRole } from "/common.js";
+import { post, get, setServer, events, speakText, beep } from "/common.js";
+import { $, esc, icon, status, empty, skeleton, banners, sheet, askText, confirmDialog, micButton, topBar, choice, clockTime, ls } from "/ui.js";
 import { fmtQty, lineText } from "/units.js";
 setServer(false);
-const $ = (id) => document.getElementById(id);
-const ls = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
-let who = ls.get("kwho"), upcoming = [], orders = [], chefs = [], mode = "station", menu = [], fulfil = "kitchen", W = {}, payAfter = false;
+let who = ls.get("kwho"), orders = [], upcoming = [], chefs = [], mode = "station", menu = [], fulfil = "kitchen", W = {}, payAfter = false, loaded = false;
+const msg = banners($("banners"));
+const setShop = topBar($("top"), "kitchen", msg.show);
 const staff = () => W.staff || "Chef", pack = () => fulfil === "pack";
-const clock = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
-const fmt = (ms) => { const s = Math.max(0, Math.floor(ms / 1000)); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
-const note = (t) => ($("note").textContent = t);
+const mins = (since) => Math.max(0, Math.floor((Date.now() - since) / 60000));
 const chefName = (id) => chefs.find((c) => c.id === id)?.name;
+const heard = (t) => { $("heard").textContent = t || ""; $("heard").classList.toggle("hide", !t); };
+const items = (list) => list.map((l) => lineText(l)).join(", ");
 
 async function load() {
-  try { const k = await get("/api/kitchen"); orders = k.orders; upcoming = k.upcoming || []; chefs = k.chefs; mode = k.mode; fulfil = k.fulfil || "kitchen"; W = k.words || {}; const cfg = await get("/api/config"); menu = cfg.menu.items; payAfter = cfg.profile?.payWhen === "after"; }
-  catch { note("Can't reach server — tap ⚙ server"); return; }
+  try {
+    const k = await get("/api/kitchen"); if (k.error) throw new Error(k.error);
+    const cfg = await get("/api/config");
+    orders = k.orders; upcoming = k.upcoming || []; chefs = k.chefs; mode = k.mode; fulfil = k.fulfil || "kitchen"; W = k.words || {};
+    menu = cfg.menu.items; payAfter = cfg.profile?.payWhen === "after"; setShop(cfg.menu.shop); loaded = true;
+  } catch (e) { msg.show("Can't reach the shop: " + e.message); if (!loaded) $("main").innerHTML = empty(`Couldn't load ${(W.station || "kitchen").toLowerCase()}`, "Check the server and try again.", "swap", '<button class="btn" data-retry>Try again</button>'); return; }
   render();
 }
+
 function render() {
-  $("pick").classList.add("hide"); $("chefView").classList.add("hide"); $("boardView").classList.add("hide");
   if (who && who !== "board" && !chefs.some((c) => c.id === who)) who = null;
-  if (!who) {
-    $("title").textContent = "👨‍🍳 Who is using this device?";
-    document.title = "Chitragupta " + (W.station || "Kitchen");
-    $("pick").innerHTML = chefs.map((c) => `<button data-who="${c.id}">👨‍🍳 ${c.name}<br><span class="mut">${c.skills.length && !pack() ? "does: " + c.skills.map((s) => menu.find((m) => m.id === s)?.name || s).join(", ") : pack() ? "packs orders" : "any dish"}${c.online ? " · on shift" : ""}</span></button>`).join("")
-      + `<button data-who="board">📋 Board (manager view)<br><span class="mut">All orders, out-of-stock, assign by voice</span></button>` + (chefs.length ? "" : `<p class="mut">No ${staff().toLowerCase()}s set up yet. Use Owner → ${W.setup || "Kitchen setup"}, or open the Board.</p>`);
-    $("pick").classList.remove("hide"); return;
-  }
-  who === "board" ? renderBoard() : renderChef();
+  const me = chefs.find((c) => c.id === who), board = who === "board";
+  $("app").classList.toggle("wide", board);
+  $("chefDock").classList.toggle("hide", !me?.online); $("boardDock").classList.toggle("hide", !board);
+  $("done").innerHTML = icon("checkCircle") + (pack() ? "All packed" : "Done"); $("done").disabled = !me?.task;
+  document.title = "Chitragupta " + (W.station || "Kitchen");
+  $("main").innerHTML = me ? chefView(me) : board ? boardView() : picker();
 }
 
-// ---------------- chef device: one task at a time
-function renderChef() {
-  const me = chefs.find((c) => c.id === who); $("title").textContent = "👨‍🍳 " + me.name + (me.online ? " · on shift" : "");
-  $("chefView").classList.remove("hide"); $("startShift").classList.toggle("hide", me.online); $("endShift").classList.toggle("hide", !me.online);
-  if (!me.online) { $("taskBox").innerHTML = `<div class="idle mut">Tap “Start shift” to receive orders. Tasks are spoken to you here.</div>`; return; }
-  if (me.task) {
-    const slip = pack(), items = slip ? me.task.items.map((i) => `<div class="ln ${i.done >= i.total ? "done" : ""}" style="font-size:24px;text-align:left"><span>${fmtQty(i.total, i.unit)} × ${i.name}${i.note ? `<br><b style="color:var(--warn);font-size:18px">📝 ${i.note}</b>` : ""}${i.unavailable ? " <span class='tag'>not available</span>" : ""}</span>${i.done >= i.total ? "" : `<span><button class="ghost" data-tick="${i.id}">✓ got it</button> <button class="ghost" data-na="${i.id}">✗ none</button></span>`}</div>`).join("") : me.task.items.map((i) => `${lineText({ ...i, qty: i.qty })}`).join("<br>");
-    $("taskBox").innerHTML = `<div class="task"><div class="mut">${slip ? "SLIP" : mode === "order" ? "WHOLE ORDER" : "YOUR TASK"} <span data-since="${me.task.since}">${fmt(Date.now() - me.task.since)}</span></div><div class="${slip ? "" : "big"}">${items}</div><div class="for">for order #${me.task.number}${me.task.table ? " · table " + me.task.table : ""}</div>
-      <div class="row"><button id="done">${pack() ? "✅ All packed" : "✅ Done"}</button><button class="ghost" id="repeat">🔊 Repeat</button><button class="ghost" id="xfer">⇄ Transfer</button><button class="ghost" id="talkDone">🎤 Hold: “done”</button></div><div id="xferBox"></div></div>${queuedHtml(me)}`;
-    $("done").onclick = () => complete({});
-    $("taskBox").onclick = async (e) => { const d = e.target.closest("[data-tick],[data-na]")?.dataset; if (!d) return;
-      try { if (d.tick) await post("/api/ready", { number: me.task.number, lineId: d.tick }); else { const r = await post("/api/line/unavailable", { number: me.task.number, lineId: d.na }); if (r.error) note(r.error); } } catch (err) { note("Failed: " + err.message); } load(); };
-    $("xfer").onclick = () => {
-      const others = chefs.filter((c) => c.online && c.id !== me.id);
-      $("xferBox").innerHTML = `<div style="margin-top:14px" class="mut">Give this to…</div><div class="row">${others.map((c) => `<button class="ghost" data-to="${c.id}">${c.name}${c.task ? " (busy — next)" : " (free)"}</button>`).join("")}${others.length ? `<button class="ghost" data-to="any">Anyone free</button>` : `<span class="mut">No other chef is on shift</span>`}</div>`;
-      $("xferBox").onclick = async (e) => { const to = e.target.closest("[data-to]")?.dataset.to; if (!to) return;
-        try { const r = await post(`/api/chefs/${me.id}/transfer`, { to }); note(r.error ? "Couldn't transfer: " + r.error : "Passed to " + r.to + "."); } catch (err) { note("Failed: " + err.message); } load(); };
-    };
-    $("repeat").onclick = () => speakText(taskText(me), me.lang);
-    const t = $("talkDone"); let stop;
-    const start = async (e) => { e.preventDefault(); if (stop) return; t.classList.add("rec"); let res; const p = new Promise((r) => (res = r)); stop = res;
-      try { const wav = await recordWav(p); stop = null; t.classList.remove("rec"); complete({ audio: wav }); } catch (err) { stop = null; t.classList.remove("rec"); note("Mic: " + err.message); } };
-    t.onmousedown = t.ontouchstart = start; t.onmouseup = t.onmouseleave = t.ontouchend = () => stop && stop();
-  } else {
-    const waiting = orders.filter((o) => o.status === "cooking").reduce((n, o) => n + o.lines.filter((l) => (l.done || 0) < l.qty && !l.chefId).length, 0);
-    $("taskBox").innerHTML = `<div class="idle"><div class="big" style="font-size:30px">✔ All clear</div><div class="mut">Waiting for the next order… ${waiting ? waiting + " item(s) queued for others" : ""}</div></div>${queuedHtml(me)}`;
-  }
+// ---- who is on this device?
+function picker() {
+  return `<div><h2 class="title">Who are you?</h2><p class="muted">Pick your name to get your tasks on this device.</p></div>` +
+    chefs.map((c) => `<button class="card row" data-who="${esc(c.id)}" style="flex:none"><span class="grow"><span class="label">${esc(c.name)}</span><br><span class="small muted">${esc(pack() ? "Packs orders" : c.skills.length ? "Makes " + c.skills.map((s) => menu.find((m) => m.id === s)?.name || s).join(", ") : staff())}</span></span>${c.task ? status("Busy", "warning") : c.online ? status("Online", "success") : status("Offline")}</button>`).join("") +
+    (chefs.length ? "" : empty(`No ${staff().toLowerCase()}s yet`, `Add them in Owner → Team. You can still see all orders.`, "people")) +
+    `<button class="btn tertiary" data-who="board">Just show all orders</button>`;
 }
-const queuedHtml = (me) => (me.queued || []).length ? `<div class="idle" style="padding:14px"><div class="mut">Next for you (passed by a colleague)</div>${me.queued.map((q) => `<div>${q.items.map((i) => lineText(i)).join(", ")} · order #${q.number}${q.from ? ` · from ${q.from}` : ""}</div>`).join("")}</div>` : "";
-const taskText = (me) => me.task ? (mode === "order" ? `Order ${me.task.number}: ` : "") + me.task.items.map((i) => lineText(i, true)).join(", ") + (mode === "order" ? "" : ` for order ${me.task.number}`) : "";
+
+// ---- one task at a time
+function chefView(me) {
+  const cooking = orders.filter((o) => o.status === "cooking");
+  let task;
+  if (!me.online) task = empty("You're off shift", "Turn on the switch to start getting tasks.", "people");
+  else if (!me.task) { const waiting = cooking.reduce((n, o) => n + o.lines.filter((l) => (l.done || 0) < l.qty && !l.chefId).length, 0); task = empty("No tasks", waiting ? `${waiting} item(s) queued for others.` : "You're all caught up.", "checkCircle"); }
+  else task = taskCard(me.task);
+  const queued = (me.queued || []).length ? `<div><h3 class="label">Next for you</h3>${me.queued.map((q) => `<p>#${q.number}${q.from ? " from " + esc(q.from) : ""}: ${esc(items(q.items))}</p>`).join("")}</div>` : "";
+  return `<div class="row"><div class="grow"><h2 class="title">${esc(me.name)}</h2><span class="small muted">${me.online ? "On shift" : "Off shift"}</span></div><input type="checkbox" class="switch" data-shift aria-label="On shift" ${me.online ? "checked" : ""}></div>
+    ${task}${queued}
+    <div class="row wrap"><button class="btn tertiary sm" data-who="">Not me</button>${me.task ? `<button class="btn tertiary sm" data-pass>Pass on</button><button class="btn tertiary sm" data-repeat>${icon("speaker")}Repeat</button>` : ""}</div>
+    ${upcomingList()}
+    <h3 class="label">All orders in progress</h3>
+    ${cooking.map((o) => orderCard(o)).join("") || `<p class="muted">Nothing is being ${esc((W.working || "cooked").toLowerCase())} right now.</p>`}`;
+}
+function taskCard(t) {
+  const rows = t.items.map((i) => {
+    const total = i.total ?? i.qty, done = pack() && i.done >= total;
+    return `<div class="item ${done ? "done" : ""}"><div class="grow title">${esc(fmtQty(pack() ? total : i.qty, i.unit))}  ${esc(i.name)}${i.note ? `<div class="note">${esc(i.note)}</div>` : ""}${i.unavailable ? `<div class="note">Not available</div>` : ""}</div>${pack() && !done ? `<button class="btn success sm" data-tick="${esc(i.id)}">Got it</button><button class="btn secondary sm" data-na="${esc(i.id)}">None</button>` : ""}</div>`;
+  }).join("");
+  const kind = pack() ? "Slip" : mode === "order" ? "Whole order" : "Your task";
+  return `<div class="card navy task" style="flex:none"><div class="row"><div class="grow"><div class="small muted">${kind}</div><div class="display">#${t.number}</div></div><span class="status info-tone" data-since="${t.since}">${mins(t.since)} min</span></div>${t.table ? `<div class="muted">Table ${esc(t.table)}</div>` : ""}<div class="items">${rows}</div></div>`;
+}
+const taskText = (me) => (mode === "order" ? `Order ${me.task.number}: ` : "") + me.task.items.map((i) => lineText(i, true)).join(", ") + (mode === "order" ? "" : ` for order ${me.task.number}`);
+
+function upcomingList() {
+  if (!upcoming.length) return "";
+  return `<h3 class="label">📞 Upcoming phone orders</h3>` + upcoming.map((o) => `<div class="card" style="flex:none"><div class="row"><span class="grow title">#${o.number}</span>${status("Due " + (o.pickupAt ? clockTime(o.pickupAt) : "later"), "info")}</div><p>${esc(o.lines.map((l) => lineText(l)).join(", "))}</p>${o.startAt ? `<p class="small muted">Starts at ${clockTime(o.startAt)}; you'll be reminded.</p>` : ""}</div>`).join("");
+}
+// `manage` adds the manager actions: tick single items, who is cooking what, and hand over finished orders
+function orderCard(o, manage = false) {
+  const since = o.startedAt || o.paidAt, phone = o.source === "phone";
+  const chips = (o.table ? status("Table " + o.table) : "") + (phone ? status("📞 Due " + (o.pickupAt ? clockTime(o.pickupAt) : "soon"), o.status === "cooking" && o.pickupAt < Date.now() ? "error" : "info") : "") +
+    (manage && !phone && since ? `<span class="status ${o.status === "cooking" && mins(since) >= 10 ? "error-tone" : ""}" data-since="${since}">${mins(since)} min</span>` : "") + (o.status === "ready" ? status("Ready", "success", "checkCircle") : "");
+  const lines = o.lines.map((l) => {
+    const done = (l.done || 0) >= l.qty, who = l.chefId && chefName(l.chefId);
+    return `<div class="orderline ${manage && done ? "done" : ""} ${l.unavailable ? "muted" : ""}"><span>${manage && !done && l.done ? esc(fmtQty(l.done, l.unit)) + " of " : ""}${esc(fmtQty(l.qty, l.unit))} ${esc(l.name)}${l.note ? ` (${esc(l.note)})` : ""}${l.unavailable ? " (unavailable)" : ""} ${manage && who ? status(who) : ""}</span>${manage && o.status === "cooking" && !done ? `<button class="iconbtn" data-line="${o.number}|${esc(l.id)}" aria-label="Mark ${esc(l.name)} done">${icon("check")}</button>` : ""}</div>`;
+  }).join("");
+  let action = "";
+  if (o.status === "cooking") action = `<button class="btn success sm" data-ready="${o.number}">Ready</button>`;
+  else if (manage) action = (payAfter || o.payLater) && !o.paidAt ? `<span class="muted">₹${o.total}</span><button class="btn secondary sm" data-cash="${esc(o.id)}">Cash received</button>` : `<button class="btn secondary sm" data-deliver="${o.number}">Picked up</button>`;
+  return `<div class="card" style="flex:none"><div class="row wrap"><span class="grow title">#${o.number}</span>${chips}</div>${lines}<div class="row wrap" style="justify-content:flex-end;margin-top:8px">${action}</div></div>`;
+}
+
+// ---- all orders (manager view): staff, sold-out switches, voice by order or dish
+function boardView() {
+  const team = chefs.map((c) => `<div class="card compact"><div class="row"><span class="grow label">${esc(c.name)}</span>${c.online ? status("On shift", "success") : status("Off")}</div><p class="small muted">${c.task ? esc(items(c.task.items)) + " → #" + c.task.number : "Idle"}${(c.queued || []).length ? " · next " + c.queued.map((q) => "#" + q.number).join(", ") : ""}</p>${c.task ? `<button class="btn tertiary sm" data-free="${esc(c.id)}">Free up</button>` : ""}</div>`).join("");
+  return `<div class="row"><h2 class="grow title">${esc(W.station || "Kitchen")}: all orders</h2><button class="btn tertiary sm" data-who="">Choose your name</button></div>
+    ${team ? `<div class="grid">${team}</div>` : ""}
+    <div><div class="small muted">Tap an item to mark it sold out</div><div class="row wrap">${menu.map((i) => `<button class="chip ${i.soldOut ? "off" : ""}" data-so="${esc(i.id)}" data-v="${i.soldOut ? 0 : 1}">${esc(i.name)}${i.soldOut ? " · out" : ""}</button>`).join("")}</div></div>
+    ${upcomingList()}
+    ${orders.length ? `<div class="grid">${orders.map((o) => orderCard(o, true)).join("")}</div>` : empty("No active orders", "New orders appear here.", "checkCircle")}`;
+}
+
+// ---- actions
+async function act(url, body = {}) { try { const r = await post(url, body); if (r.error) msg.show(r.error); return r; } catch (e) { msg.show("Failed: " + e.message); return { error: e.message }; } finally { load(); } }
 async function complete(body) {
-  try { const r = await post(`/api/chefs/${who}/complete`, body);
-    note(r.error ? r.error : r.completed ?(r.orderReady ? `Order #${r.order.number} complete — announced at the counter.` : "Done. Next task coming…") : (r.heard ? `Heard “${r.heard}” — say “done” to finish.` : "Nothing to complete."));
-  } catch (e) { note("Failed: " + e.message); } load();
+  const r = await act(`/api/chefs/${who}/complete`, body); if (r.error) return;
+  heard(body.audio && r.heard ? `Heard: “${r.heard}”` : "");
+  if (r.completed) msg.show(r.orderReady ? `Order #${r.order.number} complete. Announced at the counter.` : "Done. Next task coming.", "success");
+  else msg.show(r.heard ? `Heard “${r.heard}”. Say “done” to finish.` : "Nothing to complete.", "info");
 }
-$("startShift").onclick = async () => { beep(); await post(`/api/chefs/${who}/online`, { online: true }); load(); };
-$("endShift").onclick = async () => { await post(`/api/chefs/${who}/online`, { online: false }); load(); };
-
-// ---------------- board (manager): all orders, chef status, sold-out, voice by order/dish
-function renderBoard() {
-  $("title").textContent = "📋 Board"; $("boardView").classList.remove("hide");
-  $("chefStrip").innerHTML = chefs.map((c) => `<div class="cf"><b>${c.name}</b> <span class="${c.online ? "on" : "off"}">${c.online ? "● on shift" : "○ off"}</span><br>${c.task ? `${c.task.items.map((i) => lineText(i)).join(", ")} → #${c.task.number} <button class="ghost sm" data-free="${c.id}">free</button>` : `<span class="mut">idle</span>`}${(c.queued || []).length ? `<br><span class="mut">next: ${c.queued.map((q) => "#" + q.number).join(", ")}</span>` : ""}</div>`).join("") || `<div class="mut">Nobody configured (Owner → ${W.setup || "Kitchen setup"}).</div>`;
-  $("chips").innerHTML = menu.map((i) => `<span class="chip ${i.soldOut ? "offc" : ""}" data-so="${i.id}" data-v="${i.soldOut ? 0 : 1}">${i.name}${i.soldOut ? " · out" : ""}</span>`).join("");
-  $("title").textContent = "📋 " + (W.station || "Kitchen") + " board";
-  $("upcoming").innerHTML = upcoming.length ? `<div class="o" style="margin-bottom:12px"><b>📞 Upcoming phone orders</b> <span class="mut">starts ${upcoming[0].startAt ? "at " + clock(upcoming[0].startAt) : "later"}, reminder spoken then</span>${upcoming.map((o) => `<div class="ln"><span><b>#${o.number}</b> due ${clock(o.pickupAt)} · ${o.lines.map((l) => `${fmtQty(l.qty, l.unit)} × ${l.name}${l.note ? " 📝" + l.note : ""}`).join(", ")}</span><span class="mut">starts ${clock(o.startAt)}</span></div>`).join("")}</div>` : "";
-  const first = orders.find((o) => o.status === "cooking");
-  $("list").innerHTML = orders.map((o) => `<div class="o ${o.status} ${o === first ? "first" : ""}">${o.source === "phone" && o.pickupAt ? `<span class="t ${o.status === "cooking" && Date.now() > o.pickupAt ? "late" : ""}">due ${clock(o.pickupAt)}</span>` : `<span class="t ${o.status === "cooking" && Date.now() - (o.startedAt || o.paidAt) > 600000 ? "late" : ""}" data-since="${o.startedAt || o.paidAt}">${fmt(Date.now() - (o.startedAt || o.paidAt))}</span>`}<b>#${o.number}</b>${o.source === "phone" ? ` <span class="tag">📞 phone · pay at pickup</span>` : ""}${o.table ? ` <span class="tag">table ${o.table}</span>` : ""}
-    ${o.lines.map((l) => { const done = (l.done || 0) >= l.qty; return `<div class="ln ${done ? "done" : ""}"><span>${fmtQty(l.done || 0, l.unit)}/${fmtQty(l.qty, l.unit)} × ${l.name}${l.note ? ` <b title="note">📝${l.note}</b>` : ""}${l.chefId ? `<span class="tag">${chefName(l.chefId) || ""}</span>` : ""}</span>${o.status === "cooking" && !done ? `<button class="ghost" data-line="${o.number}|${l.id}">✓</button>` : ""}</div>`; }).join("")}
-    <div class="mut">${o === first ? "← oldest" : o.status}</div>
-    ${o.status === "cooking" ? `<p><button data-ready="${o.number}">Order ready</button></p>` : `<p>${(payAfter || o.payLater) && !o.paidAt ? `<span class="mut">₹${o.total} · pay at counter</span> <button class="ghost" data-cash="${o.id}">💵 Cash received</button>` : `<button class="ghost" data-deliver="${o.number}">Picked up ✔</button>`}</p>`}</div>`).join("") || `<p class="mut">No active orders.</p>`;
+async function ready(body) {
+  const r = await act("/api/ready", body); if (r.error) return;
+  if (!r.results?.length) return msg.show(`Nothing to mark${r.heard ? ` for “${r.heard}”` : ""}. Say “order 104 ready”, “dosa ready” or “2 dosa ready”.`, "info");
+  const list = (done) => r.results.filter((x) => !!x.completed === done).map((x) => "#" + x.number).join(", ");
+  heard(r.heard ? `Heard: “${r.heard}”` : "");
+  if (body.audio) msg.show([list(true) && "Ready: " + list(true), list(false) && "Partly done: " + list(false)].filter(Boolean).join(" · "), "success");
 }
-async function send(body) {
-  try { const r = await post("/api/ready", body);
-    if (r.error) { $("heard").textContent = r.error; return load(); }
-    if (!r.results?.length) { $("heard").textContent = `Nothing to mark${r.heard ? ` for “${r.heard}”` : ""}. Say “order 104 ready”, “dosa ready” or “2 dosa ready”.`; return load(); }
-    const done = r.results.filter((x) => x.completed).map((x) => "#" + x.number), part = r.results.filter((x) => !x.completed).map((x) => "#" + x.number);
-    $("heard").textContent = (r.heard ? `Heard “${r.heard}” → ` : "") + [done.length ? `ready: ${done.join(", ")}` : "", part.length ? `partly done: ${part.join(", ")}` : ""].filter(Boolean).join(" · ");
-  } catch (e) { $("heard").textContent = "Failed: " + e.message; } load();
+function passOn(me) {
+  const others = chefs.filter((c) => c.online && c.id !== me.id), s = sheet();
+  s.set(`<h2 class="title">Give this to…</h2>${others.map((c) => `<button class="btn secondary block" data-to="${esc(c.id)}">${esc(c.name)} ${c.task ? "(busy, next in line)" : "(free)"}</button>`).join("")}${others.length ? '<button class="btn block" data-to="any">Anyone free</button>' : `<p class="muted">No other ${esc(staff().toLowerCase())} is on shift.</p>`}`);
+  s.el.onclick = async (e) => { const to = e.target.closest("[data-to]")?.dataset.to; if (!to) return; s.close(); const r = await act(`/api/chefs/${me.id}/transfer`, { to }); if (!r.error) msg.show(`Passed to ${r.to}.`, "success"); };
 }
-$("boardView").onclick = async (e) => {
-  const el = e.target.closest("button, [data-so]"); if (!el) return; const d = el.dataset;
-  if (d.line) { const [n, id] = d.line.split("|"); send({ number: +n, lineId: id }); }
-  else if (d.ready) send({ number: +d.ready });
-  else if (d.cash) { const o = orders.find((x) => x.id === d.cash); const pin = prompt("Customer's pickup code for #" + (o?.number || "")); if (pin === null) return; const r = await post(`/api/order/${d.cash}/cash`, { pin }); if (r.error) note(r.error); load(); }
-  else if (d.deliver) { const pin = prompt("Customer's 4-digit pickup code for #" + d.deliver); if (pin === null) return;
-    let r = await post("/api/deliver", { number: +d.deliver, pin }); if (r.error && confirm("Wrong code. Hand over anyway?")) r = await post("/api/deliver", { number: +d.deliver, override: true }); $("heard").textContent = r.delivered ? `#${d.deliver} handed over ✔` : (r.error || "Not delivered"); load(); }
-  else if (d.free) { await post(`/api/chefs/${d.free}/free`, {}); load(); }
-  else if (d.so) { await post("/api/soldout", { id: d.so, soldOut: d.v === "1" }); load(); }
+$("main").onchange = (e) => { if (e.target.dataset.shift == null) return; if (e.target.checked) beep(); act(`/api/chefs/${who}/online`, { online: e.target.checked }); };   // the beep unlocks audio for spoken tasks
+$("main").onclick = async (e) => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset, me = chefs.find((c) => c.id === who);
+  if (d.retry != null) return load();
+  if (d.who != null) { who = d.who || null; ls.set("kwho", d.who); msg.clear(); heard(""); return render(); }
+  if (d.tick) return act("/api/ready", { number: me.task.number, lineId: d.tick });
+  if (d.na) return act("/api/line/unavailable", { number: me.task.number, lineId: d.na });
+  if (d.pass != null) return passOn(me);
+  if (d.repeat != null) return speakText(taskText(me), me.lang);
+  if (d.line) { const [n, id] = d.line.split("|"); return ready({ number: +n, lineId: id }); }
+  if (d.ready) return ready({ number: +d.ready });
+  if (d.cash) { const o = orders.find((x) => x.id === d.cash); const pin = await askText("Cash for order #" + o.number, "Customer's pickup code", "", 'inputmode="numeric" maxlength="6"'); if (pin !== null) await act(`/api/order/${d.cash}/cash`, { pin }); return; }
+  if (d.deliver) {
+    const number = +d.deliver, pin = await askText("Hand over order #" + number, "Customer's pickup code", "", 'inputmode="numeric" maxlength="6"'); if (pin === null) return;
+    let r = await post("/api/deliver", { number, pin });
+    if (r.error && (await confirmDialog("Wrong code", "Hand over order #" + number + " anyway?", "Hand over"))) r = await post("/api/deliver", { number, override: true });
+    msg.show(r.delivered ? `Order #${number} handed over.` : r.error || "Not delivered", r.delivered ? "success" : "error"); return load();
+  }
+  if (d.free) return act(`/api/chefs/${d.free}/free`);
+  if (d.so) return act("/api/soldout", { id: d.so, soldOut: d.v === "1" });
 };
-let stopB; const talk = $("talk");
-const startB = async (e) => { e.preventDefault(); if (stopB) return; talk.classList.add("rec"); let res; const p = new Promise((r) => (res = r)); stopB = res;
-  try { const wav = await recordWav(p); stopB = null; talk.classList.remove("rec"); $("heard").textContent = "Processing…"; await send({ audio: wav }); }
-  catch (err) { stopB = null; talk.classList.remove("rec"); $("heard").textContent = "Mic: " + err.message; } };
-talk.onmousedown = talk.ontouchstart = startB; talk.onmouseup = talk.onmouseleave = talk.ontouchend = () => stopB && stopB();
+$("done").onclick = () => complete({});
+micButton($("micChef"), (audio) => complete({ audio }), msg.show);
+micButton($("micBoard"), (audio) => ready({ audio }), msg.show);
 
-// ---------------- shared
-$("pick").onclick = (e) => { const b = e.target.closest("[data-who]"); if (b) { who = b.dataset.who; ls.set("kwho", who); load(); } };
-$("switch").onclick = () => { who = null; ls.set("kwho", ""); load(); };
-$("role").onclick = goRole; $("srv").onclick = () => { setServer(true); location.reload(); };
-setInterval(() => document.querySelectorAll("[data-since]").forEach((e) => (e.textContent = fmt(Date.now() - +e.dataset.since))), 1000);
+$("main").innerHTML = skeleton();
+setInterval(() => document.querySelectorAll("[data-since]").forEach((e) => (e.textContent = mins(+e.dataset.since) + " min")), 15000);
 events((e) => {
-  if (e.type === "task" && e.chefId === who) { beep(); speakText(e.text, e.lang); }         // spoken ONLY on that chef's device
+  if (e.type === "task" && e.chefId === who) { beep(); speakText(e.text, e.lang); }               // spoken ONLY on that chef's device
   if (e.type === "order" && who === "board") beep();
-  if (e.type === "upcoming" || e.type === "reminder") { beep(); speakText(e.text, e.lang); }   // phone order booked for later / time to start it: every kitchen device
+  if (e.type === "upcoming" || e.type === "reminder") { beep(); speakText(e.text, e.lang); }      // phone order booked for later / time to start it: every kitchen device
   load();
-});
+}, msg.online);
 load(); setInterval(load, 15000);
 </script></body></html>

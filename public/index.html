@@ -1,60 +1,106 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chitragupta for Shops</title>
-<style>
-:root{--bg:#0b1220;--card:#141c2e;--fg:#e8eefc;--mut:#8b97b5;--acc:#2dd4bf}
-body{margin:0;background:var(--bg);color:var(--fg);font:18px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:16px}
-.w{max-width:420px;width:100%}h1{margin:0 0 4px}.mut{color:var(--mut);font-size:15px}
-a.t{display:block;background:var(--card);color:var(--fg);text-decoration:none;border-radius:18px;padding:20px;margin:12px 0;border:2px solid transparent}
-a.t:active,a.t:hover{border-color:var(--acc)}a.t b{font-size:22px}
-.card{background:var(--card);border-radius:18px;padding:18px;margin:12px 0}input,select{font:inherit;width:100%;box-sizing:border-box;margin:6px 0;padding:12px;border-radius:12px;border:1px solid #26314d;background:#0e1626;color:var(--fg)}
-button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--acc);color:#04201c;font-weight:700;cursor:pointer;width:100%;margin-top:6px}button.ghost{background:#26314d;color:var(--fg)}
-.code{font-size:34px;letter-spacing:6px;text-align:center;font-weight:800;color:var(--acc)}.hide{display:none}.err{color:#f87171;min-height:22px}
-</style></head><body><div class="w"><h1>🤖 Chitragupta for Shops</h1>
-<div id="join" class="hide">
-  <div class="card"><b>Join your shop</b><div class="mut">Enter the shop code from the owner's phone</div><input id="code" placeholder="SHOP CODE" maxlength="8" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:4px;text-align:center"><button id="go">Join</button></div>
-  <div class="card"><b>New shop?</b><div class="mut">Create it in a minute</div><input id="nm" placeholder="Shop name"><select id="ty"></select><input id="pin" placeholder="Owner PIN (4–6 digits)" inputmode="numeric" maxlength="6" type="password"><button class="ghost" id="mk">Create shop</button></div>
-  <div class="err" id="err"></div>
-</div>
-<div id="made" class="card hide"><b>Your shop is ready 🎉</b><div class="mut">Give this code to your counter and kitchen phones</div><div class="code" id="mcode"></div><button id="cont">Continue</button></div>
-<div class="card"><b>Server</b><div class="mut" id="connection">Checking connection…</div><button class="ghost" id="server">⚙ Change server</button></div>
-<div id="roles"><p class="mut" id="sub">Which device is this?</p>
-<a class="t" href="counter.html" data-r="counter"><b>🎤 Counter</b><br><span class="mut">Customers speak, pay with UPI</span></a>
-<a class="t" href="kitchen.html" data-r="kitchen"><b>👨‍🍳 Kitchen</b><br><span class="mut">Live orders, mark ready, sold-out</span></a>
-<a class="t" href="owner.html" data-r="owner"><b>📊 Owner</b><br><span class="mut">Daily summary and insights</span></a>
-<p class="mut hide" id="leaveBox"><a href="#" id="leave" style="color:var(--mut)">Leave this shop</a></p></div></div>
+<title>Chitragupta for Shops</title><link rel="icon" href="favicon.svg"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#f5f9fc" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#07111f" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="theme.css">
 <script>
-try { const q = new URLSearchParams(location.search);
-  document.querySelectorAll("a.t").forEach((a) => a.addEventListener("click", () => { localStorage.setItem("role", a.dataset.r); sessionStorage.setItem("role", a.dataset.r); }));
-  const r = localStorage.getItem("role"); if (r && !q.has("pick") && (localStorage.multi !== "1" || localStorage.getItem("tok_" + r))) location.replace(r + ".html"); } catch {}
-</script>
+try { const q = new URLSearchParams(location.search), r = localStorage.getItem("role"); if (r && !q.has("pick") && (localStorage.multi !== "1" || localStorage.getItem("tok_" + r))) location.replace(r + ".html"); } catch {}
+</script></head><body>
+<div class="app" id="app"></div>
 <script type="module">
 import { base, get, post, setServer } from "/common.js";
+import { $, esc, icon, logo, banner, choice, pinPad, ROLES, enterRole, signOut, copyText, shareCode, ls } from "/ui.js";
 setServer(false);
-const $ = (id) => document.getElementById(id), ls = { g: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, s: (k, v) => { try { localStorage.setItem(k, v); } catch {} }, d: (k) => { try { localStorage.removeItem(k); } catch {} } };
-const err = (t) => ($("err").textContent = t || "");
-const target = base() || location.origin;
-$("connection").textContent = "Checking " + target + "…";
-$("server").onclick = () => { if (setServer(true)) location.reload(); };
-let multi = false;
-async function join(role, code, pin) { const r = await post("/api/join", { code, role, pin }); if (r.error) throw new Error(r.error); ls.s("tok_" + role, r.token); ls.s("role", role); try { sessionStorage.setItem("role", role); } catch {} ls.s("code", code); return r; }
-function show() { const has = !!ls.g("code"); $("join").classList.toggle("hide", !(multi && !has)); $("roles").classList.toggle("hide", multi && !has); $("leaveBox").classList.toggle("hide", !(multi && has)); }
+const picking = new URLSearchParams(location.search).has("pick");
+let mode = null, shopName = "";
+
+/** Onboarding frame: back arrow, optional step bar, scrolling body, buttons docked at the bottom. */
+function page({ title, subtitle = "", back, step, body = "", footer = "" }) {
+  $("app").innerHTML = `<div class="page"><header>${back ? `<button class="iconbtn" id="back" aria-label="Back">${icon("back")}</button>` : '<span style="width:40px"></span>'}${step ? `<div class="steps">${Array.from({ length: step[1] }, (_, i) => `<i class="${i < step[0] ? "on" : ""}"></i>`).join("")}</div>` : ""}</header>
+    <div class="scroll stack"><h1 class="title">${esc(title)}</h1><p class="muted">${esc(subtitle)}</p>${body}</div><footer><div id="err"></div>${footer}</footer></div>`;
+  if (back) $("back").onclick = back;
+}
+const fail = (t) => ($("err").innerHTML = t ? banner(t, "error") : "");
+const changeServer = () => { if (setServer(true)) location.reload(); };
+const roleCards = (selected) => `<div class="stack">${Object.entries(ROLES).map(([k, r]) => choice(k, r.label, r.blurb, r.icon, k === selected)).join("")}</div>`;
+const onChoice = (fn) => $("app").querySelectorAll("[data-choice]").forEach((b) => (b.onclick = () => fn(b.dataset.choice)));
+
+function welcome(problem) {
+  $("app").innerHTML = `<div class="page welcome"><div class="hero">${logo()}<h1 class="display" style="margin-top:16px">Chitragupta for Shops</h1><p>Speak the order. We do the rest.</p></div>
+    <div class="stack tight">${problem ? banner(problem, "error") : ""}<button class="btn block" id="start">${problem ? "Try again" : "Get started"}</button><button class="btn tertiary block" id="server">Change server</button></div></div>`;
+  $("start").onclick = () => (problem ? location.reload() : mode.multi ? setup() : roles());
+  $("server").onclick = changeServer;
+}
+
+// single-shop server, or a device that already has a shop code: just choose what this device does
+function roles() {
+  const joined = mode.multi && ls.get("code");
+  page({ title: "What will this device do?", subtitle: (shopName ? shopName + ". " : "") + "You can switch any time from the top corner.", back: mode.multi ? null : () => welcome(), step: [2, 2], body: roleCards(),
+    footer: joined ? '<button class="btn tertiary block" id="leave">Leave this shop</button>' : '<button class="btn tertiary block" id="server">Change server</button>' });
+  onChoice(async (role) => { const err = await enterRole(role); if (err) { if (/unknown shop/.test(err)) { ls.del("code"); setup(); } fail(err); } });
+  if (joined) $("leave").onclick = signOut; else $("server").onclick = changeServer;
+}
+
+function setup() {
+  page({ title: "Set up this device", subtitle: "Join a shop that already exists, or create a new one.", back: () => welcome(), step: [2, 4],
+    body: `<div class="stack">${choice("join", "Join a shop", "Enter the shop code from the owner", "people")}${choice("create", "Create a shop", "Pick a type, name it, set an owner PIN", "store")}</div>`,
+    footer: '<button class="btn tertiary block" id="server">Change server</button>' });
+  onChoice((k) => (k === "join" ? join() : createType()));
+  $("server").onclick = changeServer;
+}
+
+function join() {
+  let role = null, pin = "";
+  page({ title: "Join your shop", subtitle: "Ask the owner for the shop code (Owner → Shop).", back: setup, step: [3, 4],
+    body: `<label class="field"><span>Shop code</span><input id="code" maxlength="8" autocomplete="off" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:4px"></label><p class="small muted">This device is the</p><div id="rolecards">${roleCards()}</div><div id="pinbox" class="stack hide"><h2 class="label">Owner PIN</h2><div id="pinpad"></div></div>`,
+    footer: '<button class="btn block" id="go" disabled>Join</button>' });
+  const code = () => $("code").value.trim().toUpperCase();
+  const sync = () => ($("go").disabled = code().length < 4 || !role || (role === "owner" && pin.length < 4));
+  const pad = pinPad($("pinpad"), (v) => { pin = v; sync(); });
+  const bind = () => onChoice((k) => { role = k; $("rolecards").innerHTML = roleCards(role); bind(); $("pinbox").classList.toggle("hide", role !== "owner"); if (role !== "owner") pad.reset(); sync(); });
+  bind(); $("code").oninput = sync;
+  $("go").onclick = async () => {
+    fail(""); $("go").disabled = true;
+    ls.set("code", code()); ["counter", "kitchen", "owner"].forEach((r) => ls.del("tok_" + r));
+    const err = await enterRole(role, role === "owner" ? pin : undefined);
+    if (err) { ls.del("code"); fail(err); pad.reset(); sync(); }
+  };
+}
+
+const BLURB = { canteen: ["store", "Customers pay first, then the kitchen cooks"], tiffin: ["store", "Counter orders pay first, phone orders pay at pickup"], restaurant: ["kitchen", "Orders go to the kitchen, pay after"], kirana: ["counter", "Pickers pack the order, pay when it's ready"] };
+function createType(selected = null) {
+  page({ title: "What kind of shop is it?", subtitle: "This sets how ordering, payment and the kitchen work.", back: setup, step: [3, 4],
+    body: `<div class="stack">${mode.types.map((t) => choice(t.id, t.label, BLURB[t.id]?.[1] || "", BLURB[t.id]?.[0] || "store", t.id === selected)).join("")}</div>`,
+    footer: `<button class="btn block" id="next" ${selected ? "" : "disabled"}>Next</button>` });
+  onChoice((k) => createType(k));
+  $("next").onclick = () => createDetails(selected);
+}
+function createDetails(profile) {
+  const pinInput = (id, label) => `<label class="field"><span>${label}</span><input id="${id}" type="password" inputmode="numeric" maxlength="6" autocomplete="off"></label>`;
+  page({ title: "Name it and set a PIN", subtitle: "The owner PIN protects sales and settings.", back: () => createType(profile), step: [4, 4],
+    body: `<label class="field"><span>Shop name</span><input id="nm" maxlength="40"></label>${pinInput("pin", "Owner PIN (4-6 digits)")}${pinInput("again", "Repeat PIN")}`,
+    footer: '<button class="btn block" id="mk" disabled>Create shop</button>' });
+  const sync = () => ($("mk").disabled = $("nm").value.trim().length < 2 || !/^\d{4,6}$/.test($("pin").value) || $("pin").value !== $("again").value);
+  ["nm", "pin", "again"].forEach((id) => ($(id).oninput = sync));
+  $("mk").onclick = async () => {
+    fail(""); $("mk").disabled = true;
+    let r; try { r = await post("/api/shops", { name: $("nm").value, profile, pin: $("pin").value }); } catch (e) { r = { error: e.message }; }
+    if (r.error) { fail(r.error); return sync(); }
+    ["counter", "kitchen"].forEach((k) => ls.del("tok_" + k)); ls.set("code", r.shop.code); ls.set("tok_owner", r.token); ready(r.shop);
+  };
+}
+function ready(shop) {
+  page({ title: `${shop.name} is ready`, subtitle: "Use this code on the counter and kitchen phones.",
+    body: `<div class="card navy codecard"><div class="small muted">SHOP CODE</div><div class="display">${esc(shop.code)}</div></div><div class="row"><button class="btn secondary grow" id="copy">${icon("copy")}Copy</button><button class="btn secondary grow" id="share">${icon("share")}Share</button></div>`,
+    footer: '<button class="btn block" id="open">Open my shop</button>' });
+  const note = (t) => t && ($("err").innerHTML = banner(t, "info"));
+  $("copy").onclick = async () => note((await copyText(shop.code)) ? "Shop code copied." : "Copy isn't available here.");
+  $("share").onclick = async () => note(await shareCode(shop.name, shop.code));
+  $("open").onclick = () => enterRole("owner");
+}
+
 try {
-  const m = await get("/api/mode"); if (m.error) throw new Error(m.error);
-  $("connection").textContent = "Connected to " + target;
-  multi = !!m.multi; ls.s("multi", multi ? "1" : "0");
-  if (multi) { $("ty").innerHTML = m.types.map((t) => `<option value="${t.id}">${t.label}</option>`).join(""); show(); }
-  else { const c = await get("/api/config"), w = c.profile.words || {}, pk = c.profile.fulfil === "pack";
-    document.querySelector("h1").textContent = "🤖 " + c.menu.shop;
-    document.querySelector('[data-r="kitchen"]').innerHTML = `<b>${pk ? "🧺" : "👨‍🍳"} ${w.station || "Kitchen"}</b><br><span class="mut">${pk ? "Slips to pick, tick items, mark not available" : "Live orders, mark ready, sold-out"}</span>`;
-    document.querySelector('[data-r="counter"]').innerHTML = `<b>🎤 Counter</b><br><span class="mut">${pk ? "Take the order by voice, then bill and collect" : "Customers speak, pay with UPI"}</span>`; }
-} catch (e) { $("connection").textContent = "Can't reach " + target + ": " + e.message; }
-$("go").onclick = () => { const c = $("code").value.trim().toUpperCase(); if (!c) return err("Enter the shop code"); err(); ls.s("code", c); show(); };
-$("mk").onclick = async () => { err(); const r = await post("/api/shops", { name: $("nm").value, profile: $("ty").value, pin: $("pin").value }); if (r.error) return err(r.error);
-  ls.s("code", r.shop.code); ls.s("tok_owner", r.token); $("join").classList.add("hide"); $("mcode").textContent = r.shop.code; $("made").classList.remove("hide"); $("roles").classList.add("hide"); };
-$("cont").onclick = () => { $("made").classList.add("hide"); show(); };
-$("leave").onclick = (e) => { e.preventDefault(); ["code", "role", "tok_counter", "tok_kitchen", "tok_owner"].forEach(ls.d); show(); };
-document.querySelectorAll("a.t").forEach((a) => a.addEventListener("click", async (e) => {      // multi-shop: sign this device in for the chosen role first
-  if (!multi) return; const role = a.dataset.r; if (ls.g("tok_" + role)) return; e.preventDefault();
-  try { const pin = role === "owner" ? prompt("Owner PIN") : undefined; if (role === "owner" && pin === null) return; await join(role, ls.g("code"), pin); location.href = a.getAttribute("href"); }
-  catch (x) { $("sub").textContent = x.message; if (/unknown shop/.test(x.message)) { ls.d("code"); show(); err(x.message); } } }));
+  mode = await get("/api/mode"); if (mode.error) throw new Error(mode.error);
+  ls.set("multi", mode.multi ? "1" : "0");
+  if (!mode.multi) { try { shopName = (await get("/api/config")).menu.shop; } catch {} }
+  if (picking && (!mode.multi || ls.get("code"))) roles(); else if (picking) setup(); else welcome();
+} catch (e) { welcome(`Can't reach ${base() || location.origin}: ${e.message}`); }
 </script></body></html>

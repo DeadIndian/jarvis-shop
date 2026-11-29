@@ -1,136 +1,195 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chitragupta Owner</title>
-<style>
-:root{--bg:#0b1220;--card:#141c2e;--fg:#e8eefc;--mut:#8b97b5;--acc:#2dd4bf}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:18px system-ui,sans-serif;padding:14px;max-width:640px;margin:auto}
-.top{display:flex;justify-content:space-between;align-items:center}h1{margin:0}.mut{color:var(--mut);font-size:15px}
-.cards{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:14px 0}.c{background:var(--card);border-radius:16px;padding:16px}.c b{font-size:30px;display:block}
-button{font:inherit;border:0;border-radius:12px;padding:12px 16px;background:var(--acc);color:#04201c;font-weight:700;cursor:pointer}button.ghost{background:#26314d;color:var(--fg);padding:6px 10px;font-size:13px}
-h2{margin:26px 0 6px}.crow{background:var(--card);border-radius:14px;padding:12px;margin:10px 0}.crow input,.crow select,#mode{font:inherit;background:#0e1626;color:var(--fg);border:1px solid #26314d;border-radius:10px;padding:8px}
-.crow .r1{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.crow input{flex:1;min-width:120px}.sk{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.sk span{background:#1d2740;padding:5px 10px;border-radius:999px;font-size:14px;cursor:pointer}.sk span.on{background:var(--acc);color:#04201c;font-weight:700}
-#txt{background:var(--card);border-radius:16px;padding:16px;line-height:1.5}
-.bar{display:flex;align-items:flex-end;gap:6px;height:110px;margin-top:8px}.bar div{flex:1;text-align:center;font-size:11px;color:var(--mut)}.bar i{display:block;background:var(--acc);border-radius:5px 5px 0 0;min-height:2px}
-.talk{width:100%;padding:18px;font-size:20px;border-radius:16px}.talk.rec{background:#f87171}.chips{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}.chips span{background:#1d2740;padding:6px 11px;border-radius:999px;font-size:14px;cursor:pointer}
-.qa{background:var(--card);border-radius:14px;padding:12px;margin:8px 0}.qa .q{color:var(--mut);font-size:15px}.tip{background:#12303a;border-left:4px solid var(--acc);border-radius:8px;padding:8px 12px;margin:6px 0;font-size:16px}
-#olang{font:inherit;background:#0e1626;color:var(--fg);border:1px solid #26314d;border-radius:10px;padding:6px}.it{background:var(--card);border-radius:14px;padding:10px;margin:8px 0;display:grid;grid-template-columns:2fr 1fr 1fr 1fr auto;gap:6px}.it input,.it select{font:inherit;background:#0e1626;color:var(--fg);border:1px solid #26314d;border-radius:8px;padding:6px;min-width:0}.it .al{grid-column:1/-1}.row2{display:flex;justify-content:space-between;padding:4px 0;font-size:16px}
-</style></head><body>
-<div class="top"><h1>📊 Chitragupta · Owner</h1><div><select id="olang"><option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="te-IN">తెలుగు</option></select> <button class="ghost" id="role">↩ role</button> <button class="ghost" id="srv">⚙ server</button></div></div>
-<h2 style="margin-top:14px">☀️ Briefing</h2>
-<div id="txt" class="mut">Loading…</div><div id="tips"></div><p><button id="play">🔊 Read it to me</button></p>
-<h2>🎤 Ask Chitragupta</h2>
-<button class="talk" id="talk">🎤 Hold to ask</button>
-<div class="chips" id="chips"></div>
-<div style="display:flex;gap:8px"><input id="qin" placeholder="…or type a question" style="flex:1;font:inherit;background:#0e1626;color:var(--fg);border:1px solid #26314d;border-radius:10px;padding:10px"><button id="ask">Ask</button></div>
-<div id="hist"></div>
-<h2>📈 Numbers</h2>
-<div class="cards"><div class="c"><span class="mut">Orders today</span><b id="n">–</b><span class="mut" id="nd"></span></div><div class="c"><span class="mut">Revenue today</span><b id="rev">–</b><span class="mut" id="rd"></span></div>
-<div class="c"><span class="mut">Avg wait</span><b id="wait">–</b></div><div class="c"><span class="mut">Busiest hour</span><b id="peak">–</b></div></div>
-<div class="c"><span class="mut">Last 7 days · revenue ₹</span><div class="bar" id="bars"></div></div>
-<div class="c" style="margin-top:10px" id="stockBox"><span class="mut">Stock · days left</span><div id="stockList"></div></div>
-<div class="c" style="margin-top:10px"><span class="mut">Best sellers this week</span><div id="topw"></div></div>
-<h2>🏪 My shop</h2>
-<div class="c" id="codeBox" style="display:none;margin-bottom:10px"><span class="mut">Shop code — enter it on counter &amp; kitchen phones</span><b id="scode" style="letter-spacing:5px"></b><span class="mut" id="usage"></span></div>
-<div class="c" id="phoneBox" style="display:none;margin-bottom:10px"><b style="font-size:20px">📞 Phone orders</b>
-<p class="mut" style="margin:6px 0">Callers who reach this number are answered by an AI assistant that takes their order for pickup. Orders appear on the counter and kitchen screens marked 📞, pay at pickup.</p>
-<span class="mut">Assistant number</span><b id="pnum" style="font-size:24px;letter-spacing:1px"></b>
-<p class="mut" style="margin:8px 0 4px">To send your unanswered calls to it, dial this from your shop SIM:</p>
-<p><a id="pon" class="ghost" style="display:inline-block;text-decoration:none;background:#26314d;color:var(--fg);border-radius:10px;padding:8px 12px"></a> <span class="mut">turn on (no answer)</span></p>
-<p><a id="pbusy" class="ghost" style="display:inline-block;text-decoration:none;background:#26314d;color:var(--fg);border-radius:10px;padding:8px 12px"></a> <span class="mut">also when busy</span></p>
-<p><a id="poff" class="ghost" style="display:inline-block;text-decoration:none;background:#26314d;color:var(--fg);border-radius:10px;padding:8px 12px"></a> <span class="mut">turn off forwarding</span></p>
-<p class="mut" style="margin:0">Tap a code to open the dialer, or type it in. Forwarding charges are set by your SIM plan.</p></div>
-<p><label class="mut">Shop type&nbsp;</label><select id="shopType"></select> <span class="mut" id="shopNote"></span></p>
-<div id="cat"></div>
-<p><button class="ghost" id="addItem">＋ Add item</button> <button id="saveCat">Save catalog</button> <span class="mut" id="csave"></span></p>
-<p class="mut">Stock: leave blank if you don't track an item. Names people say (aliases) help voice ordering — separate with commas, any language.</p>
-<h2 id="kh">👨‍🍳 Kitchen setup</h2>
-<p class="mut">Each person gets one task at a time on their own phone, spoken to them. Finishing a task gives them the next one.</p>
-<p><label class="mut">How work is split&nbsp;</label><select id="mode"><option value="station">By item — chefs own dishes, help others when free</option><option value="order">By order — one chef cooks a whole order</option></select></p>
-<div id="chefs"></div>
-<p><button class="ghost" id="addChef">＋ Add team member</button> <button id="saveK">Save kitchen</button> <span class="mut" id="ksave"></span></p>
+<title>Chitragupta Owner</title><link rel="icon" href="favicon.svg"><link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png">
+<meta name="theme-color" content="#f5f9fc" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#07111f" media="(prefers-color-scheme: dark)"><link rel="stylesheet" href="theme.css"></head><body>
+<div class="app">
+  <div id="top"></div>
+  <div id="banners"></div>
+  <main class="scroll" id="scroll">
+    <section class="stack loose" id="today">
+      <div class="row"><h2 class="grow title">Today</h2><select class="compact" id="olang" aria-label="Language"><option value="en-IN">English</option><option value="hi-IN">हिन्दी</option><option value="te-IN">తెలుగు</option></select></div>
+      <div class="stack" id="stats"></div>
+      <div class="stack" id="brief"></div>
+      <h3 class="label">Ask Chitragupta</h3>
+      <div class="row wrap" id="chips"></div>
+      <div class="stack" id="hist"></div>
+      <form class="inputbar" id="askRow"><input id="qin" placeholder="Ask about your shop" autocomplete="off"><button class="iconbtn" aria-label="Ask" id="ask"></button><button type="button" class="mic sm" id="mic"></button></form>
+      <div class="stack" id="week"></div>
+    </section>
+    <section class="stack hide" id="menu"></section>
+    <section class="stack hide" id="team"></section>
+    <section class="stack loose hide" id="shop"></section>
+  </main>
+  <nav class="tabs" id="tabs"></nav>
+</div>
 <script type="module">
-import { say, get, post, setServer, events, goRole, recordWav } from "/common.js";
+import { say, get, post, setServer, events, base } from "/common.js";
+import { $, esc, icon, status, empty, skeleton, banners, sheet, confirmDialog, micButton, topBar, copyText, shareCode, signOut } from "/ui.js";
 import { fmtQty } from "/units.js";
 setServer(false);
-const $ = (id) => document.getElementById(id); let brief = null;
-const LS = { get: (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
-let P = { words: {}, shops: [] };
-let lang = LS.get("olang", "en-IN"); $("olang").value = lang;
-const Q = { "en-IN": ["How much did I earn today?", "What should I prepare tomorrow?", "Which item sells the most?", "When is it busiest?"], "hi-IN": ["आज कितनी कमाई हुई?", "कल क्या तैयार करूं?", "सबसे ज़्यादा क्या बिकता है?"], "te-IN": ["ఈరోజు ఎంత సంపాదించాను?", "రేపు ఏమి సిద్ధం చేయాలి?", "ఏది ఎక్కువ అమ్ముడవుతుంది?"] };
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
-const pct = (a, b) => (b ? (a >= b ? "▲ " : "▼ ") + Math.abs(Math.round((a - b) / b * 100)) + "% vs yesterday so far" : "");
-function chips() { const qs = (Q[lang] || Q["en-IN"]).map((q) => (P.fulfil === "pack" && q === "What should I prepare tomorrow?" ? "What is running low?" : q)); $("chips").innerHTML = qs.map((q) => `<span>${q}</span>`).join(""); }
-$("chips").onclick = (e) => { if (e.target.tagName === "SPAN") ask({ text: e.target.textContent }); };
-$("olang").onchange = () => { lang = $("olang").value; LS.set("olang", lang); chips(); loadBrief(); };
-async function loadBrief() { try { brief = await get("/api/briefing?lang=" + lang); $("txt").textContent = brief.text; $("txt").className = ""; $("tips").innerHTML = (brief.tips || []).map((t) => `<div class="tip">💡 ${esc(t)}</div>`).join(""); } catch { $("txt").textContent = "Can't reach server — tap ⚙ server"; } }
-async function loadNums() {
-  try { const { facts: f } = await get("/api/insights");
-    $("n").textContent = f.today.orders; $("nd").textContent = pct(f.today.orders, f.yesterday.ordersByNow);
-    $("rev").textContent = "₹" + f.today.revenue; $("rd").textContent = pct(f.today.revenue, f.yesterday.revenueByNow);
-    $("wait").textContent = f.today.avgWaitMin != null ? f.today.avgWaitMin + " min" : "–"; $("peak").textContent = f.week.peakHour != null ? f.week.peakHour + ":00" : "–";
-    const mx = Math.max(1, ...f.week.perDay.map((d) => d.revenue));
-    $("bars").innerHTML = f.week.perDay.map((d) => `<div><i style="height:${Math.round(d.revenue / mx * 80)}px"></i>${d.label}</div>`).join("");
-    $("stockBox").style.display = f.stock?.length ? "" : "none"; $("stockList").innerHTML = (f.stock || []).slice(0, 6).map((x) => `<div class="row2"><span>${esc(x.name)}</span><b style="color:${x.daysLeft != null && x.daysLeft <= 2 || x.stock <= 0 ? "#f87171" : "inherit"}">${fmtQty(x.stock, x.unit)}${x.daysLeft != null ? " · " + x.daysLeft + "d" : ""}</b></div>`).join("");
-    $("topw").innerHTML = f.week.top.map((t) => `<div class="row2"><span>${esc(t.name)}</span><b>${t.qty}</b></div>`).join("") || '<span class="mut">No data yet</span>';
-  } catch {}
-}
-$("play").onclick = async () => { try { const b = await get("/api/briefing?audio=1&lang=" + lang); say(b.audio, b.text, lang); } catch {} };
-async function ask(p) {
-  const id = "q" + Date.now(); $("hist").insertAdjacentHTML("afterbegin", `<div class="qa" id="${id}"><div class="q">${p.text ? esc(p.text) : "🎤 …"}</div><div class="a mut">Thinking…</div></div>`);
-  try { const r = await post("/api/copilot", { ...p, lang }); const el = $(id); el.querySelector(".q").textContent = r.heard || p.text || ""; const a = el.querySelector(".a"); a.className = "a"; a.textContent = r.error || r.answer; if (!r.error) say(r.audio, r.answer, r.lang); }
-  catch (e) { $(id).querySelector(".a").textContent = "Failed: " + e.message; }
-}
-$("ask").onclick = () => { const t = $("qin").value.trim(); if (t) { $("qin").value = ""; ask({ text: t }); } };
-$("qin").onkeydown = (e) => { if (e.key === "Enter") $("ask").onclick(); };
-let stop = null; const talk = $("talk");
-const down = (e) => { e.preventDefault(); if (stop) return; let rel; const p = new Promise((r) => (rel = r)); stop = rel; talk.classList.add("rec"); talk.textContent = "● Listening… release to send";
-  recordWav(p).then((wav) => { stop = null; talk.classList.remove("rec"); talk.textContent = "🎤 Hold to ask"; ask({ audio: wav }); }).catch((err) => { stop = null; talk.classList.remove("rec"); talk.textContent = "🎤 Hold to ask"; $("hist").insertAdjacentHTML("afterbegin", `<div class="qa"><div class="a">Mic: ${esc(err.message)}</div></div>`); }); };
-const up = () => stop && stop();
-talk.onmousedown = down; talk.ontouchstart = down; talk.onmouseup = up; talk.onmouseleave = up; talk.ontouchend = up;
-$("role").onclick = goRole; $("srv").onclick = () => { setServer(true); location.reload(); };
-events((e) => { if (e.type === "update" || e.type === "order") { loadNums(); } });
-chips(); loadBrief(); loadNums(); loadShop(); loadInfo();
+const msg = banners($("banners"));
+const setShop = topBar($("top"), "owner", msg.show);
+const TABS = [["today", "Today", "home"], ["menu", "Menu", "box"], ["team", "Team", "people"], ["shop", "Shop", "store"]];
+const LANGS = [["en-IN", "English"], ["hi-IN", "हिन्दी"], ["te-IN", "తెలుగు"]], UNITS = ["plate", "piece", "cup", "glass", "packet", "kg", "litre"];
+const Q = { "en-IN": ["How much did I sell today?", "What should I prepare tomorrow?", "Which item sells most?", "When is it busiest?"], "hi-IN": ["आज कितनी कमाई हुई?", "कल क्या तैयार करूं?", "सबसे ज़्यादा क्या बिकता है?"], "te-IN": ["ఈరోజు ఎంత సంపాదించాను?", "రేపు ఏమి సిద్ధం చేయాలి?", "ఏది ఎక్కువ అమ్ముడవుతుంది?"] };
+let P = { words: {}, shops: [] }, items = [], K = null, info = null, shopName = "", tab = "today";
+let lang = "en-IN"; try { lang = localStorage.getItem("olang") || lang; } catch {}
+const words = () => P.words || {}, pack = () => P.fulfil === "pack";
+const save = async (url, body) => { try { const r = await post(url, body); if (r.error) { msg.show(r.error); return null; } return r; } catch (e) { msg.show("Failed: " + e.message); return null; } };
 
-// ---- shop type + catalog
-let items = [];
-const UNITS = ["plate", "piece", "cup", "glass", "packet", "kg", "litre"], stepFor = (u) => (u === "kg" || u === "litre" ? 0.5 : 1);
-function drawCat() {
-  $("cat").innerHTML = items.map((i, n) => `<div class="it"><input data-n="${n}" data-f="name" value="${esc(i.name)}" placeholder="Item name"><select data-n="${n}" data-f="unit">${UNITS.map((u) => `<option ${u === i.unit ? "selected" : ""}>${u}</option>`).join("")}</select>
-    <input data-n="${n}" data-f="price" type="number" min="0" value="${i.price}" title="Price per unit ₹"><input data-n="${n}" data-f="stock" type="number" min="0" step="any" value="${i.stock ?? ""}" placeholder="stock" title="Stock left (blank = not tracked)"><button class="ghost" data-rm="${n}">✕</button>
-    <input class="al" data-n="${n}" data-f="aliases" value="${esc((i.aliases || []).join(", "))}" placeholder="Other names people say (comma separated)"></div>`).join("");
+// ---- tabs
+$("tabs").innerHTML = TABS.map(([id, label, ic]) => `<button data-tab="${id}"><span>${icon(ic)}</span>${label}</button>`).join("");
+function show(next) {
+  tab = TABS.some(([id]) => id === next) ? next : "today";
+  TABS.forEach(([id]) => $(id).classList.toggle("hide", id !== tab));
+  document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
+  history.replaceState(null, "", "#" + tab); $("scroll").scrollTop = 0;
+  ({ today: loadToday, menu: loadShop, team: loadTeam, shop: loadInfo })[tab]();
 }
-$("cat").oninput = (e) => { const d = e.target.dataset; if (d.f == null) return; const it = items[+d.n]; it[d.f] = d.f === "price" ? +e.target.value : d.f === "stock" ? (e.target.value === "" ? null : +e.target.value) : e.target.value; if (d.f === "unit") it.step = stepFor(it.unit); };
-$("cat").onclick = (e) => { const r = e.target.closest("[data-rm]")?.dataset.rm; if (r != null) { items.splice(+r, 1); drawCat(); } };
-$("addItem").onclick = () => { items.push({ name: "", unit: P.fulfil === "pack" ? "packet" : "plate", step: P.fulfil === "pack" ? 1 : 1, price: 0, stock: null, aliases: [] }); drawCat(); };
-$("saveCat").onclick = async () => { try { const r = await post("/api/catalog", { items: items.filter((i) => i.name.trim()).map((i) => ({ ...i, aliases: typeof i.aliases === "string" ? i.aliases.split(",") : i.aliases })) }); if (r.error) throw new Error(r.error); items = r.menu.items; drawCat(); $("csave").textContent = "Saved ✔ " + new Date().toLocaleTimeString(); loadNums(); } catch (e) { $("csave").textContent = "Failed: " + e.message; } };
-$("shopType").onchange = async () => { const r = await post("/api/shop", { profile: $("shopType").value }); if (r.error) { $("shopNote").textContent = r.error; $("shopType").value = P.id; return; } location.reload(); };
-async function loadInfo() { try { const i = await get("/api/shop-info"); if (i.code) { $("codeBox").style.display = ""; $("scode").textContent = i.code; }
-  if (i.phone) { const p = i.phone, d = [["pon", p.on], ["pbusy", p.busy], ["poff", p.off]]; $("phoneBox").style.display = ""; $("pnum").textContent = p.number; d.forEach(([id, c]) => { $(id).textContent = c; $(id).href = "tel:" + encodeURIComponent(c); }); }
-  const u = i.usage, t = u.today || {}, L = u.limits; $("usage").textContent = `Today: voice ${t.stt || 0}/${L.stt} · speech ${t.tts || 0}/${L.tts} chars · model ${t.llm || 0}/${L.llm}`; $("usage").style.display = "block"; } catch {} }
-async function loadShop() { try { const c = await get("/api/config"); P = c.profile; chips(); items = c.menu.items.map((i) => ({ ...i, aliases: [...(i.aliases || [])] })); const w = P.words || {};
-  $("shopType").innerHTML = P.shops.map((x) => `<option value="${x.id}" ${x.id === P.id ? "selected" : ""}>${x.label}</option>`).join("");
-  $("kh").textContent = (P.fulfil === "pack" ? "🧺 " : "👨‍🍳 ") + (w.setup || "Kitchen setup"); $("mode").parentElement.style.display = P.fulfil === "pack" ? "none" : "";
-  $("shopNote").textContent = (P.payWhen === "after" ? "customer pays after the order is ready" : "customer pays first") + " · " + (P.fulfil === "pack" ? "slips go to a picker" : "orders go to the kitchen"); drawCat(); } catch {} }
-// ---- kitchen setup
-let K = { mode: "station", chefs: [] }, dishes = [];
-const LANGS = [["en-IN", "English"], ["hi-IN", "हिन्दी"], ["te-IN", "తెలుగు"]];
-function drawK() {
-  $("mode").value = K.mode;
-  $("chefs").innerHTML = K.chefs.map((c, i) => `<div class="crow"><div class="r1"><input data-i="${i}" data-f="name" value="${c.name}" placeholder="Name"><select data-i="${i}" data-f="lang">${LANGS.map(([v, n]) => `<option value="${v}" ${c.lang === v ? "selected" : ""}>${n}</option>`).join("")}</select><button class="ghost" data-del="${i}">✕</button></div>
-    ${K.mode === "station" ? `<div class="mut" style="margin-top:10px">Owns — cooks these first:</div><div class="sk">${dishes.map((d) => `<span class="${c.skills.includes(d.id) ? "on" : ""}" data-i="${i}" data-sk="${d.id}">${d.name}</span>`).join("")}</div>
-      <div class="mut" style="margin-top:10px">Also cooks when idle — second choice:</div><div class="sk">${dishes.filter((d) => !c.skills.includes(d.id)).map((d) => `<span class="${(c.also || []).includes(d.id) ? "on" : ""}" data-i="${i}" data-ak="${d.id}">${d.name}</span>`).join("") || '<span class="mut">(owns everything)</span>'}</div>
-      <label class="mut" style="display:block;margin-top:10px"><input type="checkbox" data-i="${i}" data-any ${c.helpAny !== false ? "checked" : ""}> …and any other dish if nothing above is waiting</label>` : `<div class="mut" style="margin-top:8px">Takes whole orders, any item</div>`}</div>`).join("") || `<p class="mut">No chefs yet — add one.</p>`;
+$("tabs").onclick = (e) => { const t = e.target.closest("[data-tab]")?.dataset.tab; if (t) show(t); };
+
+// ---- Today
+const compare = (now, before) => { if (!before) return ""; const p = Math.round((now - before) / before * 100); return p > 0 ? status(`+${p}% vs yesterday`, "success") : p < 0 ? status(`${p}% vs yesterday`, "warning") : status("Same as yesterday"); };
+const tile = (label, value, extra = "") => `<div class="card"><div class="display">${esc(value)}</div><div class="small muted">${esc(label)}</div>${extra ? `<div style="margin-top:8px">${extra}</div>` : ""}</div>`;
+const list = (title, rows) => `<div class="card"><h3 class="label">${esc(title)}</h3>${rows.map(([a, b, late]) => `<div class="orderline ${late ? "late" : ""}"><span>${esc(a)}</span><span class="label">${esc(b)}</span></div>`).join("") || '<p class="muted">No data yet</p>'}</div>`;
+async function loadNums() {
+  try {
+    const { facts: f } = await get("/api/insights");
+    $("stats").innerHTML = `<div class="two">${tile("Sales", "₹" + f.today.revenue, compare(f.today.revenue, f.yesterday.revenueByNow))}${tile("Orders", f.today.orders, compare(f.today.orders, f.yesterday.ordersByNow))}${tile("Average wait", f.today.avgWaitMin != null ? f.today.avgWaitMin + " min" : "–")}${tile("Busiest hour", f.week.peakHour != null ? f.week.peakHour + ":00" : "–")}</div>` +
+      (f.today.top?.length ? list("Top items today", f.today.top.map((i) => [i.name, i.qty])) : "");
+    const max = Math.max(1, ...f.week.perDay.map((d) => d.revenue));
+    $("week").innerHTML = `<div class="card"><h3 class="label">Last 7 days · sales ₹</h3><div class="bars">${f.week.perDay.map((d) => `<div title="₹${d.revenue}"><i style="height:${Math.round(d.revenue / max * 80)}px"></i>${esc(d.label)}</div>`).join("")}</div></div>` +
+      (f.stock?.length ? list("Stock · days left", f.stock.slice(0, 6).map((x) => [x.name, fmtQty(x.stock, x.unit) + (x.daysLeft != null ? ` · ${x.daysLeft}d` : ""), x.stock <= 0 || (x.daysLeft != null && x.daysLeft <= 2)])) : "") +
+      list("Best sellers this week", f.week.top.map((t) => [t.name, t.qty]));
+  } catch { $("stats").innerHTML = ""; msg.show("Can't reach the shop at " + (base() || location.origin)); }
 }
-async function loadK() { try { K = await get("/api/kitchen/config"); dishes = (await get("/api/config")).menu.items; K.chefs.forEach((c) => { c.skills = c.skills || []; c.also = c.also || []; }); drawK(); } catch {} }
-$("mode").onchange = () => { K.mode = $("mode").value; drawK(); };
-$("chefs").oninput = (e) => { const d = e.target.dataset; if (d.f) K.chefs[+d.i][d.f] = e.target.value; };
-$("chefs").onclick = (e) => { const d = e.target.closest("[data-del],[data-sk],[data-ak]")?.dataset; if (!d) return;
+async function loadBrief() {
+  try {
+    const b = await get("/api/briefing?lang=" + lang); if (b.error) throw new Error(b.error);
+    $("brief").innerHTML = `<div class="card navy"><div class="row"><span class="grow small muted">Chitragupta says</span><button class="iconbtn" data-play aria-label="Read it to me" style="color:#fff">${icon("speaker")}</button></div><p>${esc(b.text)}</p></div>` +
+      ((b.tips || []).length ? `<h3 class="label">Suggestions</h3>${b.tips.map((t) => `<div class="card compact">${esc(t)}</div>`).join("")}` : "");
+  } catch { $("brief").innerHTML = ""; }
+}
+$("brief").onclick = async (e) => { if (!e.target.closest("[data-play]")) return; try { const b = await get("/api/briefing?audio=1&lang=" + lang); say(b.audio, b.text, lang); } catch { msg.show("Can't reach the shop."); } };
+function chips() { $("chips").innerHTML = (Q[lang] || Q["en-IN"]).map((q) => `<button class="chip">${esc(pack() && q === "What should I prepare tomorrow?" ? "What is running low?" : q)}</button>`).join(""); }
+async function ask(p) {
+  const el = document.createElement("div"); el.className = "stack tight";
+  el.innerHTML = `<div class="small muted">${p.text ? "“" + esc(p.text) + "”" : "Listening…"}</div><div class="card accent">Thinking…</div>`; $("hist").prepend(el);
+  const [q, a] = el.children;
+  try { const r = await post("/api/copilot", { ...p, lang }); const said = r.heard || p.text || ""; q.textContent = said ? `“${said}”` : ""; a.textContent = r.error || r.answer; if (!r.error) say(r.audio, r.answer, r.lang); }
+  catch (e) { a.textContent = "Failed: " + e.message; }
+}
+$("ask").innerHTML = icon("send");
+$("chips").onclick = (e) => { const b = e.target.closest(".chip"); if (b) ask({ text: b.textContent }); };
+$("askRow").onsubmit = (e) => { e.preventDefault(); const text = $("qin").value.trim(); if (text) { $("qin").value = ""; ask({ text }); } };
+micButton($("mic"), (audio) => ask({ audio }), msg.show);
+$("olang").value = lang;
+$("olang").onchange = () => { lang = $("olang").value; try { localStorage.setItem("olang", lang); } catch {} chips(); loadBrief(); };
+function loadToday() { chips(); loadNums(); loadBrief(); }
+
+// ---- Menu
+async function loadShop() {
+  try { const c = await get("/api/config"); P = c.profile; shopName = c.menu.shop; items = c.menu.items; setShop(shopName); chips(); drawMenu(); } catch { msg.show("Can't reach the shop."); }
+}
+function drawMenu() {
+  $("menu").innerHTML = `<div class="row"><h2 class="grow title">Menu</h2><button class="btn sm" data-add>${icon("plus")}Add item</button></div>` +
+    (items.map((i, n) => `<div class="card compact row tap" data-edit="${n}" role="button" tabindex="0" style="flex:none"><div class="grow"><div class="label">${esc(i.name)}</div><div class="small muted">₹${i.price} / ${esc(i.unit)}${i.stock != null ? "  ·  " + esc(fmtQty(i.stock, i.unit)) + " left" : ""}</div></div><label class="center small muted" data-stop><input type="checkbox" class="switch" data-available="${esc(i.id)}" ${i.soldOut ? "" : "checked"} aria-label="${esc(i.name)} available"><br>${i.soldOut ? "Sold out" : "Available"}</label></div>`).join("") || empty("No items yet", "Add your first item to start taking orders.", "box"));
+}
+$("menu").onchange = async (e) => { const id = e.target.dataset.available; if (!id) return; await save("/api/soldout", { id, soldOut: !e.target.checked }); loadShop(); };
+$("menu").onclick = (e) => { if (e.target.closest("[data-add]")) return editItem(null); if (e.target.closest("[data-stop]")) return; const n = e.target.closest("[data-edit]")?.dataset.edit; if (n != null) editItem(items[+n]); };
+$("menu").onkeydown = (e) => { if (e.key === "Enter" && e.target.dataset.edit != null) editItem(items[+e.target.dataset.edit]); };
+const field = (name, label, value, attrs = "") => `<label class="field"><span>${esc(label)}</span><input name="${name}" value="${esc(value ?? "")}" ${attrs}></label>`;
+function editItem(item) {
+  const s = sheet(), unit = item?.unit || (pack() ? "packet" : "plate"), units = UNITS.includes(unit) ? UNITS : [unit, ...UNITS];
+  s.set(`<h2 class="title">${item ? "Edit item" : "New item"}</h2><form class="stack">${field("name", "Name", item?.name, "required maxlength=\"40\"")}
+    <div class="row">${field("price", "Price ₹", item?.price, 'type="number" min="0" required')}<label class="field"><span>Unit</span><select name="unit">${units.map((u) => `<option ${u === unit ? "selected" : ""}>${esc(u)}</option>`).join("")}</select></label></div>
+    <div class="row">${field("step", "Step", item?.step ?? 1, 'type="number" min="0.01" step="any"')}${field("stock", "Stock (optional)", item?.stock, 'type="number" min="0" step="any"')}</div>
+    ${field("aliases", "Other names customers say (comma separated)", (item?.aliases || []).join(", "), 'placeholder="chawal, चावल"')}
+    <button class="btn block">Save</button>${item ? '<button type="button" class="btn tertiary block" data-delete>Delete item</button>' : ""}</form>`);
+  const form = s.el.querySelector("form");
+  const put = async (next) => { const r = await save("/api/catalog", { items: next }); if (!r) return; s.close(); items = r.menu.items; drawMenu(); msg.show("Menu saved.", "success"); };
+  form.elements.unit.onchange = () => { form.elements.step.value = ["kg", "litre"].includes(form.elements.unit.value) ? 0.5 : 1; };
+  form.onsubmit = (e) => {
+    e.preventDefault(); const f = form.elements, name = f.name.value.trim(); if (!name) return;
+    const next = { ...item, name, price: +f.price.value || 0, unit: f.unit.value, step: +f.step.value > 0 ? +f.step.value : 1, stock: f.stock.value === "" ? null : +f.stock.value, aliases: f.aliases.value.split(",").map((a) => a.trim()).filter(Boolean) };
+    put(item ? items.map((i) => (i.id === item.id ? next : i)) : [...items, next]);
+  };
+  s.el.querySelector("[data-delete]")?.addEventListener("click", () => put(items.filter((i) => i.id !== item.id)));
+}
+
+// ---- Team
+async function loadTeam() {
+  if (!K) $("team").innerHTML = skeleton();
+  try { await loadShop(); const k = await get("/api/kitchen/config"); if (k.error) throw new Error(k.error); K = k; drawTeam(); } catch (e) { msg.show("Failed: " + e.message); }
+}
+function drawTeam() {
+  const w = words(), staff = (w.staff || "Chef").toLowerCase(), modeChip = (m, label) => `<button class="chip ${K.mode === m ? "on" : ""}" data-mode="${m}">${label}</button>`;
+  $("team").innerHTML = `<div class="row"><h2 class="grow title">${esc(w.setup || "Kitchen setup")}</h2><button class="btn sm" data-add ${K.chefs.length >= 12 ? "disabled" : ""}>${icon("plus")}Add ${esc(staff)}</button></div>` +
+    (pack() ? "" : `<div><h3 class="label">How tasks are split</h3><div class="row wrap">${modeChip("station", "By dish")}${modeChip("order", "Whole orders")}</div></div>`) +
+    (K.chefs.map((c, n) => `<div class="card compact row tap" data-edit="${n}" role="button" tabindex="0" style="flex:none"><div class="grow"><div class="label">${esc(c.name)}</div><div class="small muted">${esc(LANGS.find(([v]) => v === c.lang)?.[1] || "English")}${c.task ? "  ·  on #" + c.task.number : ""}</div></div><input type="checkbox" class="switch" data-online="${esc(c.id)}" ${c.online ? "checked" : ""} aria-label="${esc(c.name)} on shift"></div>`).join("") ||
+      empty(`No ${(w.staffPl || "chefs").toLowerCase()} yet`, `Add the people who work in the ${(w.station || "kitchen").toLowerCase()}. They pick their name on their phone.`, "people"));
+}
+async function saveTeam(body) { const r = await save("/api/kitchen/config", body); if (r) { K = r; drawTeam(); } return r; }
+$("team").onchange = async (e) => { const id = e.target.dataset.online; if (!id) return; await save(`/api/chefs/${id}/online`, { online: e.target.checked }); loadTeam(); };
+$("team").onclick = (e) => {
+  const m = e.target.closest("[data-mode]")?.dataset.mode; if (m) return saveTeam({ mode: m });
+  if (e.target.closest("[data-add]")) return editChef(null);
+  if (e.target.closest("input")) return;
+  const n = e.target.closest("[data-edit]")?.dataset.edit; if (n != null) editChef(K.chefs[+n]);
+};
+$("team").onkeydown = (e) => { if (e.key === "Enter" && e.target.dataset.edit != null) editChef(K.chefs[+e.target.dataset.edit]); };
+function editChef(chef) {
+  const s = sheet(), staff = (words().staff || "Chef").toLowerCase(), skills = K.mode === "station" && !pack();
+  const c = { lang: "en-IN", skills: [], also: [], helpAny: true, name: "", ...chef }; c.skills = [...(c.skills || [])]; c.also = [...(c.also || [])];
+  const draw = () => {
+    const chip = (attr, id, label, on) => `<button type="button" class="chip ${on ? "on" : ""}" data-${attr}="${esc(id)}">${esc(label)}</button>`;
+    s.set(`<h2 class="title">${chef ? "Edit " + esc(chef.name) : "Add " + esc(staff)}</h2><label class="field"><span>Name</span><input id="cname" value="${esc(c.name)}" maxlength="30"></label>
+      <div><div class="small muted">Speaks</div><div class="row wrap">${LANGS.map(([v, n]) => chip("lang", v, n, c.lang === v)).join("")}</div></div>
+      ${skills ? `<div><div class="small muted">Owns (cooks these first)</div><div class="row wrap">${items.map((i) => chip("sk", i.id, i.name, c.skills.includes(i.id))).join("")}</div></div>
+        <div><div class="small muted">Also cooks when idle</div><div class="row wrap">${items.filter((i) => !c.skills.includes(i.id)).map((i) => chip("also", i.id, i.name, c.also.includes(i.id))).join("") || '<span class="muted">Owns everything</span>'}</div></div>
+        <label class="row"><span class="grow">Take any other dish if nothing else is waiting</span><input type="checkbox" class="switch" id="any" ${c.helpAny !== false ? "checked" : ""}></label>` : ""}
+      <button class="btn block" data-save ${c.name.trim() ? "" : "disabled"}>Save</button>${chef ? '<button class="btn tertiary block" data-remove>Remove</button>' : ""}`);
+  };
   const toggle = (arr, v) => { const k = arr.indexOf(v); k < 0 ? arr.push(v) : arr.splice(k, 1); };
-  if (d.del != null) K.chefs.splice(+d.del, 1);
-  else if (d.sk) { const c = K.chefs[+d.i]; toggle(c.skills, d.sk); c.also = (c.also || []).filter((x) => x !== d.sk); }
-  else { const c = K.chefs[+d.i]; c.also = c.also || []; toggle(c.also, d.ak); }
-  drawK(); };
-$("chefs").onchange = (e) => { if (e.target.dataset.any != null) K.chefs[+e.target.dataset.i].helpAny = e.target.checked; };
-$("addChef").onclick = () => { if (K.chefs.length < 12) K.chefs.push({ name: (P.words?.staff || "Chef") + " " + (K.chefs.length + 1), lang: "en-IN", skills: [], also: [], helpAny: true }); drawK(); };
-$("saveK").onclick = async () => { try { const r = await post("/api/kitchen/config", { mode: K.mode, chefs: K.chefs.map(({ id, name, lang, skills, also, helpAny }) => ({ id, name, lang, skills, also, helpAny })) }); K = r; $("ksave").textContent = "Saved ✔ " + new Date().toLocaleTimeString(); drawK(); } catch (e) { $("ksave").textContent = "Failed: " + e.message; } };
-loadK();
+  const strip = ({ id, name, lang, skills, also, helpAny }) => ({ id, name, lang, skills, also, helpAny });
+  const put = async (chefs) => { if (await saveTeam({ mode: K.mode, chefs: chefs.map(strip) })) s.close(); };
+  draw();
+  s.el.oninput = (e) => { if (e.target.id === "cname") { c.name = e.target.value; s.el.querySelector("[data-save]").disabled = !c.name.trim(); } if (e.target.id === "any") c.helpAny = e.target.checked; };
+  s.el.onclick = (e) => {
+    const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if (d.save != null) return put(chef ? K.chefs.map((x) => (x.id === chef.id ? { ...c, name: c.name.trim() } : x)) : [...K.chefs, { ...c, name: c.name.trim() }]);
+    if (d.remove != null) return put(K.chefs.filter((x) => x.id !== chef.id));
+    if (d.lang) c.lang = d.lang; else if (d.sk) { toggle(c.skills, d.sk); c.also = c.also.filter((x) => x !== d.sk); } else if (d.also) toggle(c.also, d.also);
+    const top = s.el.parentElement.scrollTop; draw(); s.el.parentElement.scrollTop = top;
+  };
+}
+
+// ---- Shop
+async function loadInfo() {
+  if (!info) $("shop").innerHTML = skeleton();
+  try { await loadShop(); const i = await get("/api/shop-info"); if (i.error) throw new Error(i.error); info = i; drawInfo(); } catch (e) { msg.show("Failed: " + e.message); }
+}
+function drawInfo() {
+  const i = info, u = i.usage, t = u?.today || {}, L = u?.limits;
+  const code = i.code ? `<div class="card navy codecard"><div class="small muted">SHOP CODE</div><div class="display">${esc(i.code)}</div><p class="small muted">Enter this on the counter and kitchen phones.</p></div><div class="row"><button class="btn secondary grow" data-copy>${icon("copy")}Copy</button><button class="btn secondary grow" data-share>${icon("share")}Share</button></div>`
+    : `<div class="banner info-tone" style="margin:0">${icon("info")}<span>This server runs a single shop, so there's no shop code.</span></div>`;
+  const p = i.phone, dial = (label, c) => `<a class="btn secondary block" href="tel:${encodeURIComponent(c)}">${label}  ${esc(c)}</a>`;
+  const phone = p ? `<div class="card stack tight"><h3 class="label">📞 Phone orders</h3><p class="muted">Callers who reach this number are answered by an AI assistant that takes their order for pickup. Orders show on the counter and kitchen marked 📞, pay at pickup.</p><div><div class="small muted">Assistant number</div><div class="title">${esc(p.number)}</div></div><p>Send your unanswered calls to it by dialing a code from the shop SIM:</p>${dial("Turn on (no answer)", p.on)}${dial("Also when busy", p.busy)}${dial("Turn off forwarding", p.off)}<p class="small muted">Forwarding charges follow your SIM plan.</p></div>` : "";
+  $("shop").innerHTML = `<h2 class="title">${esc(i.name)}</h2>${code}${phone}
+    <div><h3 class="label">Shop type</h3><div class="stack tight">${(P.shops || []).map((x) => `<button class="chip ${x.id === P.id ? "on" : ""}" data-type="${esc(x.id)}">${x.id === P.id ? icon("check") : ""}${esc(x.label)}</button>`).join("")}</div><p class="small muted" style="margin-top:8px">${P.payWhen === "after" ? "Customer pays after the order is ready" : "Customer pays first"} · ${pack() ? "slips go to a picker" : "orders go to the kitchen"}</p></div>
+    ${L ? `<p class="small muted">Today: voice ${t.stt || 0}/${L.stt} · speech ${t.tts || 0}/${L.tts} characters · model ${t.llm || 0}/${L.llm}</p>` : ""}
+    <p class="small muted">Server: ${esc(base() || location.origin)}</p>
+    <button class="btn secondary block" data-leave>Disconnect this device</button>`;
+}
+$("shop").onclick = async (e) => {
+  const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+  if (d.copy != null) msg.show((await copyText(info.code)) ? "Shop code copied." : "Copy isn't available here. Shop code: " + info.code, "info");
+  else if (d.share != null) { const note = await shareCode(info.name, info.code); if (note) msg.show(note, "info"); }
+  else if (d.type && d.type !== P.id) { if (await confirmDialog("Switch shop type?", "This changes the menu and how orders and payments work. It can't be done while orders are in progress.", "Switch")) { if (await save("/api/shop", { profile: d.type })) { K = null; loadInfo(); } } }
+  else if (d.leave != null) { if (await confirmDialog("Disconnect?", "You'll need the shop code (and owner PIN) to come back.", "Disconnect")) signOut(); }
+};
+
+events((e) => { if ((e.type === "update" || e.type === "order") && tab === "today") loadNums(); if (e.type === "update" && tab === "team") loadTeam(); if (e.type === "menu") loadShop(); }, msg.online);
+$("stats").innerHTML = skeleton();
+show(location.hash.slice(1) || "today");
+if (tab !== "menu") loadShop();
 </script></body></html>

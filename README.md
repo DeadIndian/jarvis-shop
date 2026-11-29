@@ -36,8 +36,8 @@ Restaurant and kirana shop types are pay-after for every order.
          \                  |                   /                  Sarvam Voice Agent (hosted)
           ────── Node backend (plain JS, JSON files, SSE) ──────  ←  HTTP tools: menu · check · book
                  |                 |                  |
-        Sarvam cloud        Order parser          Paytm / mock
-   Saaras STT · Bulbul TTS  Sarvam 30B (llama.cpp) · rules     UPI QR + status
+        Sarvam cloud        Order parser               Paytm / mock
+   Saaras STT · Bulbul TTS  Groq or Sarvam 30B · rules      UPI QR + status
 ```
 Exposed to the internet through a Cloudflare tunnel: one hostname for the app, one for the call endpoints only.
 
@@ -87,7 +87,8 @@ A pay-by-SMS-link path (with a simulated Paytm checkout page) is built but parke
 | Variable | Purpose |
 |---|---|
 | `SARVAM_API_KEY` | speech-to-text and text-to-speech |
-| `LLAMA_URL`, `LLAMA_KEY` | local order-parsing model (optional, rules parser works without it) |
+| `GROQ_API_KEY`, `GROQ_MODEL` | hosted order-parsing and copilot model on Groq (default `openai/gpt-oss-20b`); used first when the key is set |
+| `LLAMA_URL`, `LLAMA_KEY` | self-hosted order-parsing model (optional, rules parser works without any model) |
 | `TENANCY=multi`, `SIGNUP_KEY` | many shops; invite key so strangers cannot create shops |
 | `VOICE_KEY`, `VOICE_PORT`, `VOICE_SHOPS` | phone endpoints: bearer key, own port, allowed shop codes |
 | `PHONE_AGENT_NUMBER`, `PUBLIC_URL`, `PHONE_LEAD_MIN` | forwarding number shown to owners; public app URL; minutes before pickup a phone order starts cooking (30) |

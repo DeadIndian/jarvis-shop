@@ -1,5 +1,5 @@
 // Order parser. Input: English-ish text (from STT translate mode) -> {items, remove, checkout, clear}.
-// Providers (PARSER env): llama (Sarvam 30B on llama-server) | ollama (e.g. qwen3.8:27b) | sarvam (cloud) | rules.
+// Providers (PARSER env): groq (default when GROQ_API_KEY is set) | llama (Sarvam 30B on llama-server) | ollama (e.g. qwen3.8:27b) | sarvam (cloud) | rules.
 // Any provider error falls back to rules, so the counter never stops working.
 import { menu } from "./orders.js";
 import { chat, sarvamEnabled } from "./sarvam.js";
@@ -63,10 +63,16 @@ const providers = {
     if (!r.ok) throw new Error("ollama " + r.status);
     return extract((await r.json()).message.content);
   },
+  async groq(text) { // Groq, OpenAI-compatible chat API
+    const r = await fetch((process.env.GROQ_URL || "https://api.groq.com/openai/v1") + "/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY }, signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ model: process.env.GROQ_MODEL || "openai/gpt-oss-20b", temperature: 0, max_tokens: 600, reasoning_effort: "low", messages: [{ role: "system", content: SYS() }, { role: "user", content: text }] }) });
+    if (!r.ok) throw new Error("groq " + r.status);
+    return extract((await r.json()).choices[0].message.content);
+  },
   async sarvam(text) { return extract(await chat([{ role: "system", content: SYS() }, { role: "user", content: text }])); },
   async rules(text) { return rulesParse(text); },
 };
-function primary() { return process.env.PARSER || (process.env.LLAMA_URL ? "llama" : process.env.OLLAMA_URL ? "ollama" : "rules"); }
+export function primary() { return process.env.PARSER || (process.env.GROQ_API_KEY ? "groq" : process.env.LLAMA_URL ? "llama" : process.env.OLLAMA_URL ? "ollama" : "rules"); }
 
 export async function parse(text) {
   const name = primary(); const t0 = Date.now();

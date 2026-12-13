@@ -1,5 +1,6 @@
 import { MicVAD } from "@ricky0123/vad-web";
 import { audioContext, isSpeaking, stopSpeaking, toWav, watchSpeaking } from "./audio";
+import { TALK_OVER, talkOverDetector } from "./vad";
 
 // A live call: the microphone stays open from the first tap to the last, and Silero (a small speech model that runs on
 // the device) cuts it into utterances. It hears the customer while the app is thinking and while it is talking.
@@ -8,8 +9,9 @@ export const CALL = {
   confirmMs: 200,                 // shorter than this is a clink, not speech
   pauseMs: 700,                   // this much quiet ends the sentence
   preRollMs: 500,                 // kept from before speech was noticed, so the first word is whole
-  // to interrupt a reply: speech loud enough to be near the mic, or louder sound that may be speech (the first syllable scores low)
-  talkOver: 0.5, talkOverLevel: 0.03, talkOverMaybe: 0.1, talkOverLoud: 0.1, talkOverMs: 120,
+  // sound this clear may be the customer, not the app's own voice: speech near the mic, or louder sound that may be speech
+  // (the first syllable scores low). Stopping the reply asks for more than this: see TALK_OVER.
+  talkOver: 0.5, talkOverLevel: 0.03, talkOverMaybe: 0.1, talkOverLoud: 0.1,
   echoMs: 300,
 };
 
@@ -20,8 +22,9 @@ export type CallEvents = { hearing: (on: boolean) => void; utterance: (wav: stri
 /** Opens the microphone. The returned function hangs up (anything already said is still delivered). */
 export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
   const ctx = audioContext(); await ctx.resume();
-  let duringReply = false, over = 0, quietSince = 0, cut = false;
-  let loud = false;                 // this sound was, at some moment, surely someone talking near the mic
+  let duringReply = false, quietSince = 0, cut = false;
+  const talkOver = talkOverDetector();
+  let inSpeech = false, loud = false; // this sound was, at some moment, surely someone talking near the mic
   const unwatch = watchSpeaking((s) => { if (!s) quietSince = performance.now(); });
   // The detector remembers what it heard before, and over a long call that makes it score clear speech too low to notice.
   // So it starts afresh after every second of quiet.
@@ -38,13 +41,13 @@ export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
       calm = p.isSpeech < 0.1 && level < CALL.talkOverLevel ? calm + ms : 0; if (calm >= 1000) { calm = 0; forget(); }
       const near = (p.isSpeech > CALL.talkOver && level > CALL.talkOverLevel) || (p.isSpeech > CALL.talkOverMaybe && level > CALL.talkOverLoud);
       if (near) loud = true;
-      if (!isSpeaking()) { over = 0; return; }
-      over = near ? over + ms : Math.max(0, over - ms);
-      if (over >= CALL.talkOverMs) { over = 0; cut = true; stopSpeaking(); console.log(`interrupted: reply stopped after ${CALL.talkOverMs} ms of speech`); }
+      // only while the model is inside an utterance, so that every cut is followed by one (or a misfire) to account for it
+      if (talkOver(isSpeaking() && inSpeech ? p.isSpeech : 0, level, ms)) { cut = true; stopSpeaking(); console.log(`interrupted: reply stopped after ${TALK_OVER.ms} ms of speech`); }
     },
-    onSpeechStart: () => { loud = false; duringReply = isSpeaking(); on.hearing(true); },
-    onVADMisfire: () => { on.hearing(false); if (cut) on.lost(); cut = false; },
+    onSpeechStart: () => { inSpeech = true; loud = false; duringReply = isSpeaking(); on.hearing(true); },
+    onVADMisfire: () => { inSpeech = false; on.hearing(false); if (cut) on.lost(); cut = false; },
     onSpeechEnd: (audio) => {
+      inSpeech = false;
       on.hearing(false);
       // Sound that began while the app was talking and died with it is usually the app's own voice leaking into the mic.
       // Below the level of talking over it, it certainly is.

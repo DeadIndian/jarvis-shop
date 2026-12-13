@@ -1,8 +1,9 @@
 // The live conversation at the counter: what has been ordered so far, and what to say next.
 //
-// The draft cart lives here, on the server; the screens only show it. Every edit gives it a new revision (`rev`). When the
-// customer is done the order is read back (`asked` = the revision that was read), and only a "yes" to exactly that revision,
-// from someone who heard it to the end, sends the order. Any edit makes a new revision, so it has to be read back again.
+// The draft cart lives here, on the server; the screens only show it. Every edit gives it a new revision (`rev`). The agent
+// decides what the customer means and calls send_order when they want the order placed; the code only checks that they have
+// been told what is in the cart now, and reads it out first if not. Without a model (the parser below), the order is read
+// back (`asked` = the revision that was read) and only a "yes" to exactly that revision sends it.
 import { cur } from "./tenant.js";
 import { menu, orders, persist, priceCart, isOut } from "./orders.js";
 import { parse, isFinished, applyTurn, notices, changes, question, withQty } from "./parser.js";
@@ -45,12 +46,12 @@ export function tap(d, { id, qty, note, clear }) {
 // ---- What the customer means is judged by the model (turn.answer). Only the plainest answers ("yes", "no", "wait") are recognised
 // here first: they are instant that way, and an order can still be confirmed when the model cannot be reached.
 const set = (s) => new Set(s.split(" "));
-const YES = set("keep yes yeah yep yup ya ok okay sure fine alright confirm confirmed correct right perfect proceed haan han ha ji theek thik sahi avunu sare हाँ हां जी ठीक सही ओके అవును ఔను సరే ఓకే"), NO = set("no nope nah nahi nahin नहीं नही కాదు వద్దు లేదు kaadu vaddu ledu");
+const YES = set("yes yeah yep yup ya ok okay sure fine alright confirm confirmed correct right perfect proceed haan han ha ji theek thik sahi avunu sare हाँ हां जी ठीक सही ओके అవును ఔను సరే ఓకే"), NO = set("no nope nah nahi nahin नहीं नही కాదు వద్దు లేదు kaadu vaddu ledu");
 const POLITE = set("it is its it's it’s its that that's that’s thats s the order this my please place send do go ahead now thank you thanks and all good great sir madam i to kitchen looks sounds just put book make give done will be है garu గారు");
 const MORE = set("nothing else more enough anything none"), HOLD = set("wait stop hold on one a minute second moment just sorry please hey"), PAUSE = set("wait stop hold minute second moment");
 const wordsOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}'’\s]/gu, " ").split(/\s+/).filter(Boolean);
 const only = (words, ...sets) => words.length > 0 && words.length <= 10 && words.every((w) => sets.some((s) => s.has(w)));
-export const isYes = (text) => { const w = wordsOf(text); return !/\?|^\s*(is|do you|can you)\b/i.test(text) && only(w, YES, POLITE) && (w.some((x) => YES.has(x)) || /\b(go ahead|place (it|the order|my order|order)|send it|keep it|keep (the|my|this) order|do it)\b/.test(w.join(" "))); };
+export const isYes = (text) => { const w = wordsOf(text); return !/\?|^\s*(is|do you|can you)\b/i.test(text) && only(w, YES, POLITE) && (w.some((x) => YES.has(x)) || /\b(go ahead|place (it|the order|my order|order)|send it|do it)\b/.test(w.join(" "))); };
 const isNo = (text) => { const w = wordsOf(text); return only(w, NO, MORE, POLITE, HOLD) && w.some((x) => NO.has(x) || x === "nothing" || x === "none"); };
 const isHold = (text) => { const w = wordsOf(text); return only(w, HOLD) && w.some((x) => PAUSE.has(x)); };
 // What the app itself says around now, in English (speech comes back translated), to tell its own voice in the mic from a customer
@@ -91,27 +92,26 @@ async function decide(d, text, { lang, heard = 0, missed = false }) {
   const asked = d.closing && d.cart.length > 0 && d.asked === d.rev;
   // the read-back once in full; someone who cut it short only hears the total and the question again
   const again = () => answer(d, asked && !missed ? join(P.total(priceCart(d.cart).total), P.ask) : join(changes(P, d.told, d.cart), recapOf(P, d)), { ask: true });
-  const yes = isYes(text);
-  if (yes && asked) return heard === d.rev ? { reply: "", action: "place", ask: 0 } : again();
-  if (isHold(text)) return answer(d, P.sure);
   const agent = agentEnabled();
-  if (agent && d.cart.length && isFinished(text)) return again();               // "that's all": the read-back is always ours
-  if (isNo(text) && d.cart.length && (!agent || asked)) {                        // with the agent, a "no" to its own question is its business
-    if (asked && !wordsOf(text).some((w) => MORE.has(w) || w === "all")) { d.asked = 0; return answer(d, P.change); }
-    return again();                                                              // "anything else?" "no"
-  }
   if (agent) {
-    const send = () => {                                                          // the model may ask; only this decides
-      if (d.closing && d.cart.length && d.asked === d.rev && heard === d.rev) return { reply: "", action: "place", ask: 0 };      // any change resets `asked`
-      return d.cart.length ? again() : answer(d, P.empty);
+    const send = () => {
+      if (!d.cart.length) return answer(d, P.empty);
+      if (JSON.stringify(d.told) === JSON.stringify(d.cart)) return { reply: "", action: "place", ask: 0 };                     // they know what is in it
+      return answer(d, recapOf(P, d), { ask: true });                                                                           // changed since they were last told: say it once
     };
     try {
       return await agentTurn(d, text, { P, lang, missed, save, send, ignore: () => ({ reply: "", action: "ignored", ask: 0 }), answer: (reply) => { if (reply.includes("?")) d.asked = 0; return answer(d, reply); },     // a new question: "yes" now answers that one
-        // they have heard this very list: only the total and the question again, unless they ask to hear it
-        readBack: (extra) => (!d.cart.length ? answer(d, join(extra, P.empty)) : asked && heard === d.rev && !/\?|\b(again|repeat|what|which|list|read|tell)\b/i.test(text)
-          ? answer(d, join(extra, P.total(priceCart(d.cart).total), P.ask), { ask: true }) : answer(d, join(extra, recapOf(P, d)), { ask: true })) });
+        readBack: (extra) => (d.cart.length ? answer(d, join(extra, recapOf(P, d)), { ask: true }) : answer(d, join(extra, P.empty))) });
     } catch (e) { console.warn(`agent unavailable (${e.message}); using the parser`); }
     if (placedOrder(d)) return { reply: "", action: "place", ask: 0 };
+  }
+  // No model: the plainest answers are recognised here, the rest by the parser.
+  const yes = isYes(text);
+  if (yes && asked) return heard === d.rev ? { reply: "", action: "place", ask: 0 } : again();
+  if (isHold(text)) return answer(d, P.sure);
+  if (isNo(text) && d.cart.length) {
+    if (asked && !wordsOf(text).some((w) => MORE.has(w) || w === "all")) { d.asked = 0; return answer(d, P.change); }
+    return again();                                                              // "anything else?" "no"
   }
   if (yes) return d.closing ? again() : answer(d, d.cart.length ? P.sure : P.empty);
 

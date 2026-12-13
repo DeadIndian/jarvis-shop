@@ -54,7 +54,7 @@ Prices always come from the shop's menu (`profiles/*.json`), never from a model.
 | `usage.js` | Per-shop metering and daily quotas (STT, TTS, LLM) |
 | `voice.js`, `telephony.js` | Phone agent, PCM/WAV helpers, pickup-time parsing |
 | `whatsapp.js` | WhatsApp via Twilio: ordering, and payment links for phone orders |
-| `demo.js` | Deterministic two weeks of sample orders for the test shop |
+| `demo.js` | Deterministic two weeks of sample orders for the demo shop |
 | `phrases.js`, `units.js`, `audio.js` | Reply templates per language, quantity formatting, WAV validation |
 
 ## Estimates and scheduling (`src/eta.js`)
@@ -93,13 +93,13 @@ Pay page and confirm endpoint: `payRoute()` in `server.js`; `/pay/<token>` and `
 ## Run it
 
 ```bash
-docker compose up --build          # http://localhost:3000, many shops, test shop ZQ8N3B / owner PIN 123456
+docker compose up --build          # http://localhost:3000, many shops, demo shop GW2B2J (Annapurna Tiffins) / owner PIN 123456
 npm start                          # one shop (SHOP=canteen|tiffin|restaurant|kirana), reads .env
 npm run start:multi                # many shops
 npm run build:web                  # build web/dist (needed for npm start)
 npm run dev:web                    # Vite dev server
 npm test                           # all server tests
-npm run demo | demo:kirana         # seeded sample data
+npm run demo                       # Annapurna Tiffins with seeded sample orders
 ```
 
 Everything is optional in `.env` (see `.env.example` and the README tables). Key variables: `SARVAM_API_KEY` (speech), `GROQ_API_KEY` (parsing), `TENANCY`, `DEMO_SHOP`, `SIGNUP_KEY` (invite key to create a shop), `ADMIN_KEY`, `PAYMENT_MODE`, `PUBLIC_URL`, `TWILIO_*`, `VOICE_KEY`.

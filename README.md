@@ -46,24 +46,23 @@ docker compose up --build
 
 Open **http://localhost:3000**. A short guided tour shows you around (skip it at any time).
 
-Docker runs the app for **many shops**: each has a shop code, and the owner has a PIN. A test shop is ready for you, a
-kirana store with two weeks of sample orders:
+Docker runs the app for **many shops**: each has a shop code, and the owner has a PIN. The demo shop, **Annapurna Tiffins**, is ready for you, with
+two weeks of sample orders:
 
 | Shop code | Owner PIN |
 |---|---|
-| `ZQ8N3B` | `123456` |
+| `GW2B2J` | `123456` |
 
 ### Two-minute tour without keys
 Without a key, **spoken input is off** (the app says "Voice key not set"), so type the same words instead.
 
-1. Press **Get started**, **Join a shop**, then **Use test shop**. Choose **Counter** and press **Join**.
-2. Tap the keyboard icon and send `two kilo rice and one kilo sugar`, then press **Send**. Note the pickup code.
+1. Press **Get started**, **Join a shop**, then **Use demo shop**. Choose **Counter** and press **Join**.
+2. Tap the keyboard icon and send `two masala dosa and one filter coffee`, press **Checkout**, then **Simulate payment (demo)**. Note the pickup code.
 3. Use the swap icon (top right) to open **Kitchen**, choose **Just show all orders** and press **Ready** on your order (the newest, at the bottom).
-4. Switch back to **Counter**, tap the ready order, enter the pickup code and take the payment.
+4. Switch back to **Counter**, tap the ready order, enter the pickup code and hand it over.
 5. Switch to **Owner**, enter the PIN and tap **How much did I sell today?**
 
-Press **Create a shop** instead to make your own, for example a food stall where customers pay by QR before the kitchen
-starts. For a single shop without codes, set `TENANCY=single` in `.env`. To leave out the test shop, for example on a
+Press **Create a shop** instead to make your own, for example a kirana store where customers pay after packing. For a single shop without codes, set `TENANCY=single` in `.env`. To leave out the demo shop, for example on a
 public server, set `DEMO_SHOP=0`.
 
 ### Turn on voice
@@ -107,7 +106,7 @@ That file has the common ones; add any other from the tables below.
 | `TZ` | time zone for pickup times (`Asia/Kolkata`) |
 | `DATA_DIR` | where data is saved (`./data`; set by Docker) |
 | `TENANCY` | `multi` for many shops, `single` for one (`multi` in Docker, one shop with `npm start`) |
-| `DEMO_SHOP` | `1` creates the test shop in multi-shop mode and shows its code on the join screen (on in Docker) |
+| `DEMO_SHOP` | `1` creates the demo shop in multi-shop mode and shows its code on the join screen (on in Docker) |
 | `SHOP` | shop type in one-shop mode: `canteen`, `tiffin`, `restaurant` or `kirana` |
 | `PARSER` | order parser: `groq`, `llama`, `ollama`, `sarvam` or `rules` (chosen from the keys and addresses set) |
 | `COPILOT_LLM` | model for owner questions (chosen the same way) |
@@ -137,7 +136,7 @@ That file has the common ones; add any other from the tables below.
 ## Live app
 
 **The latest version is deployed on `arena21`**, serving **https://shop.golla.in/** with WhatsApp ordering on. It runs in
-multi-shop mode. Try it with the test shop: code `ZQ8N3B`, owner PIN `123456`.
+multi-shop mode. The demo shop is code `GW2B2J`, owner PIN `123456`, once this version is deployed there.
 Creating a new shop there needs an invite key; [run it with Docker](#run-it) to create your own.
 
 The [Android APK](../../releases/latest) connects to the same server. Install it (allow "install unknown apps"), then join
@@ -194,18 +193,17 @@ Each type is a file in `profiles/` with its items, units, spoken names and payme
 npm install
 cp .env.example .env          # optional
 npm start                     # one shop, http://localhost:3000
-TENANCY=multi DEMO_SHOP=1 npm start   # many shops with the test shop, as in Docker
+TENANCY=multi DEMO_SHOP=1 npm start   # many shops with the demo shop, as in Docker
 ```
 In multi-shop mode, create a shop from the app. If you set `SIGNUP_KEY`, create shops with
 `POST /api/shops` and `{"name","profile","pin","key"}`.
 
 ### Demo data
 ```bash
-npm run demo          # canteen with two weeks of sample orders
-npm run demo:kirana   # the same for a kirana store
+npm run demo          # Annapurna Tiffins (GW2B2J) with two weeks of sample orders
 ```
-Each run writes fresh orders, dated up to today, into `demo-data/` or `demo-kirana/`, then starts the server. Your real
-`data/` folder is not touched.
+The first run creates the shop and its orders in `demo-data/`; delete that folder for fresh dates. Your real `data/`
+folder is not touched.
 
 ### Data storage
 Shops, staff accounts, orders, payments and the activity trail are stored in Postgres. `docker compose up` starts one for

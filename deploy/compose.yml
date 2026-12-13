@@ -14,7 +14,7 @@ services:
       PORT: "3100"
       DATA_DIR: /app/data
       TENANCY: multi
-      DEMO_SHOP: "1"                # shows the test shop (ZQ8N3B / 123456) on the welcome screen
+      DEMO_SHOP: "1"                # shows Annapurna Tiffins (GW2B2J / 123456) on the welcome screen
       PUBLIC_URL: https://demoshop.golla.in
     ports:
       - "127.0.0.1:3100:3100"       # only the tunnel (and you) can reach it

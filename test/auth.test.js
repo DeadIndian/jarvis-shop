@@ -66,7 +66,7 @@ const stopped = new Promise((r) => srv.once("exit", r)); srv.kill(); await stopp
 const demo = spawn(process.execPath, ["server.js"], { env: { PATH: process.env.PATH, DATA_DIR: mkdtempSync(join(tmpdir(), "chitragupta-demo-")), TENANCY: "multi", PORT: String(port), DEMO_SHOP: "1", ...db("TEST_DATABASE_URL_DEMO") }, stdio: ["ignore", "ignore", "inherit"] });
 process.on("exit", () => demo.kill());
 for (let i = 0; ; i++) { try { await fetch(base + "/api/health"); break; } catch { if (i > 400) throw new Error("server did not start"); await new Promise((r) => setTimeout(r, 50)); } }
-const visitor = (await post("/api/join", null, { code: "ZQ8N3B", role: "owner", pin: "123456" })).data.token;
+const visitor = (await post("/api/join", null, { code: "GW2B2J", role: "owner", pin: "123456" })).data.token;
 assert.equal((await post("/api/security/quick-join", visitor, { on: false })).status, 403);
 assert.equal((await post("/api/staff", visitor, { username: "x1x", name: "Xx", password: "password-x", role: "owner" })).status, 403);
 assert.deepEqual((await get("/api/security", visitor)).data.sessions, []);

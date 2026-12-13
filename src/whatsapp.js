@@ -249,7 +249,7 @@ async function handle(f, hooks) {
   const pick = (f.get("Body") || "").trim().match(/^shop\s+([a-z0-9]{4,12})$/i);
   if (pick) { Object.assign(session, { shop: pick[1].toUpperCase(), cart: [] }); delete session.pending; }
   const tenant = isMulti() && !session.shop ? null : await hooks.tenantFor(session.shop);
-  if (!tenant) { if (pick) session.shop = env("WA_SHOP"); return sendWhatsApp(from, "Please send *shop* followed by the shop code, for example: shop ZQ8N3B"); }
+  if (!tenant) { if (pick) session.shop = env("WA_SHOP"); return sendWhatsApp(from, "Please send *shop* followed by the shop code, for example: shop GW2B2J"); }
   return runIn(tenant, () => (!pick ? turn(from, session, f, hooks, tenant) : session.voice === undefined ? askMode(from) : welcome(from, session)));
 }
 

@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router-dom";
 import { Art, Empty, QueueChip, Skeleton, clockTime, etaText } from "../components/ui";
 import { Icon } from "../components/Icon";
+import { VoiceOrder } from "../components/VoiceOrder";
+import { stopSpeaking } from "../lib/audio";
 import { fmtQty, unitPrice } from "../lib/units";
 import type { CartItem, Dict, Eta, MenuItem, Queue, Slot } from "../lib/types";
 
@@ -78,7 +80,7 @@ export function SelfOrder() {
   const paused = !chosen && !!(est?.queue || cfg?.queue)?.paused;
 
   async function order() {
-    if (!cfg || !count || busy) return; setBusy(true); setMsg("");
+    if (!cfg || !count || busy) return; setBusy(true); setMsg(""); stopSpeaking();
     try {
       const r = await fetch(`/api/self/${encodeURIComponent(code)}/checkout`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cart, session: cfg.session, lang: "en-IN", ...(chosen ? { slot: chosen } : {}) }) });
       const j: Dict = await r.json();
@@ -119,6 +121,7 @@ export function SelfOrder() {
               {stopped ? <button className="btn block" onClick={start}>Start again</button>
                 : <div className="row"><button className="btn grow" onClick={extend}>Yes, {cfg.extMin} more min</button><button className="btn secondary grow" onClick={finish}>No, step aside</button></div>}</>
             : <>{msg && <p role="alert" className="muted" style={{ textAlign: "center" }}>{msg}</p>}
+              <VoiceOrder code={code} session={cfg.session} cart={cart} setCart={setCart} lang={lang} onError={setMsg} />
               {slots.length > 0 && count > 0 && <label className="field"><span className="small muted">When do you want it?</span>
                 <select value={chosen} onChange={(e) => setSlot(Number(e.target.value))}><option value={0}>As soon as possible</option>{slots.map((s) => <option key={s.at} value={s.at}>{clockTime(s.at)} to {clockTime(s.until)} · {s.left} left</option>)}</select></label>}
               {!chosen && est && est.estimate.hi > 0 && count > 0 && <p className="muted" style={{ textAlign: "center" }}>Ready {etaText(est.estimate)} after you order</p>}

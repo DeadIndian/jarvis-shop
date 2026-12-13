@@ -267,7 +267,7 @@ function ChefSheet({ chef, K, items, pack, staff, onClose, onPut }: { chef: Chef
 // ---- Shop
 function ShopTab({ P, pack, reload }: { P: Dict; pack: boolean; reload: () => void }) {
   const { show } = useShell(), { confirm } = useDialogs(), signOut = useSignOut(), [info, setInfo] = useState<Dict | null>(null);
-  const load = useCallback(async () => { try { await reload(); const i = await get("/api/shop-info"); if (i.error) throw new Error(i.error); setInfo(i); } catch (e) { show("Failed: " + (e as Error).message); } }, [reload, show]);
+  const load = useCallback(async () => { try { await reload(); const i = await get("/api/shop-info?origin=" + encodeURIComponent(location.origin)); if (i.error) throw new Error(i.error); setInfo(i); } catch (e) { show("Failed: " + (e as Error).message); } }, [reload, show]);
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   if (!info) return <section className="stack"><Skeleton /></section>;
   const u = info.usage, t = u?.today || {}, L = u?.limits, p = info.phone;
@@ -280,6 +280,10 @@ function ShopTab({ P, pack, reload }: { P: Dict; pack: boolean; reload: () => vo
         <div className="row"><button className="btn secondary grow" onClick={async () => show((await copyText(info.code)) ? "Shop code copied." : "Copy isn't available here. Shop code: " + info.code, "info")}><Icon name="copy" />Copy</button>
           <button className="btn secondary grow" onClick={async () => { const n = await shareCode(info.name, info.code); if (n) show(n, "info"); }}><Icon name="share" />Share</button></div></>
         : <div className="banner info-tone" style={{ margin: 0 }}><Icon name="info" /><span>This server runs a single shop, so there's no shop code.</span></div>}
+      {info.selfQr && <div className="card center-col" id="orderQr"><h3 className="label">Customer order QR</h3>
+        <div className="qr"><img src={info.selfQr} alt="QR code for the customer order page" /></div>
+        <p className="muted">Customers scan this to order and pay on their own phone.</p>
+        <a className="btn secondary block" href={info.selfQr} download={`order-qr-${info.code || "shop"}.png`}>Download to print</a></div>}
       {p && <div className="card stack tight"><h3 className="label">📞 Phone orders</h3><p className="muted">Callers who reach this number are answered by an AI assistant that takes their order for pickup. Orders show on the counter and kitchen marked 📞, pay at pickup.</p>
         <div><div className="small muted">Assistant number</div><div className="title">{p.number}</div></div><p>Send your unanswered calls to it by dialing a code from the shop SIM:</p>
         {dial("Turn on (no answer)", p.on)}{dial("Also when busy", p.busy)}{dial("Turn off forwarding", p.off)}<p className="small muted">Forwarding charges follow your SIM plan.</p></div>}

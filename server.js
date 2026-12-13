@@ -1,6 +1,7 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import QRCode from "qrcode";
 import { existsSync } from "node:fs";
 import { extname } from "node:path";
 import { stt, tts, ttsStream, sarvamEnabled } from "./src/sarvam.js";
@@ -80,33 +81,37 @@ const codeError = async (o, b, role, req) => {
   if (pinOk(o.number, b.pin)) return null;
   return pinLocked(o.number) ? "Too many wrong codes. The owner must hand this order over." : "wrong pickup code";
 };
+// One customer turn: audio(wav b64) | text -> updated cart + spoken reply. Used by the counter and by the customer's own order
+// page (`self`): the same understanding and replies, but that page places its order only with a tap.
+async function customerTurn(res, { text: typed, audio, cart = [], lang: hint, add: payload_add, stream, last }, self = false) {
+  const t = {}; let text = typed || "", lang = hint || "en-IN";
+  if (audio) { const s = Date.now(); let r; try { r = await listen(audio); } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? say(lang).noAudio : e.message, lang, cart, ...pricedView(cart), audio: null, action: "none", limited: !!e.limited, timings: t }); } text = r.text; lang = r.lang || lang; t.stt = Date.now() - s; }
+  const P = say(lang);
+  const voice = async (msg) => { const s = Date.now(); const out = stream ? { audio: null, audioUrl: speechUrl(msg, lang) } : { audio: await speak(msg, lang) }; t.tts = Date.now() - s; if (audio) console.log(`turn: stt ${t.stt} ms, understand ${t.parse ?? 0} ms, speech ${stream ? "streamed" : t.tts + " ms"}`); return out; };
+  const reply = async (msg, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart, ...pricedView(cart), ...(await voice(msg)), timings: t, ...extra });
+  if (!text && !payload_add) return reply(P.unknown);
+  const p = payload_add ? { ops: [{ action: "add", id: payload_add.id, qty: payload_add.qty, note: "" }], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "", via: "tap", ms: 0 } : await parse(text, [...cart].sort((a, b) => (a.id === last) - (b.id === last)), lang); t.parse = p.ms;
+  Object.assign(t, { via: p.via });
+  const result = applyTurn(cart, p), next = result.cart, pv = pricedView(next), extra = notices(P, p, result), withExtra = (msg) => [extra, msg].filter(Boolean).join(" ");
+  const answer = async (msg, action, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, ...extra, ...(payload_add && action === "none" ? { audio: null } : await voice(msg)), timings: t });   // taps are silent and instant
+  // their own phone never orders by voice: a mishearing must not place an order
+  if (self && p.checkout) return answer([extra, changes(P, cart, next), pv.lines.length ? P.selfTap(pv.total) : P.empty].filter(Boolean).join(" "), "ready");
+  if (p.checkout) return pv.lines.length ? answer(withExtra(menu.payWhen === "after" ? P.sent(pv.total) : P.pay(pv.total)), "checkout") : reply(withExtra(P.empty));
+  if (p.clear && !next.length) return answer(withExtra(P.cleared), "clear");
+  // say what changed, not the whole order; read it all back only when asked
+  const said = changes(P, cart, next), recap = p.recap ? (pv.lines.length ? P.recap(P.list(pv.lines.map((l) => lineText(l, true))), pv.total) : P.empty) : "";
+  const brief = [extra, said, recap].filter(Boolean).join(" ");                 // what must be heard, without the closing question
+  const ask = said && !recap && (next.length ? (cart.length ? P.more[Math.floor(Math.random() * P.more.length)] : `${P.fix} ${P.more[0]}`) : P.empty);
+  const msg = [brief, ask].filter(Boolean).join(" ");
+  if (!result.changed) return reply(msg || p.chat || P.unknown);
+  return answer(msg, "none", { brief });
+}
 async function app(req, res, url, role) {
   try {
     if (url.pathname === "/api/config") return json(res, 200, { menu: menuView(), profile: profileView(), sarvam: sarvamEnabled(), mock: isMock(), payMode: payMode(), parser: parserName() });
 
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
-    if (req.method === "POST" && url.pathname === "/api/turn") {
-      const { text: typed, audio, cart = [], lang: hint, add: payload_add, stream, last } = JSON.parse((await body(req)).toString());
-      const t = {}; let text = typed || "", lang = hint || "en-IN";
-      if (audio) { const s = Date.now(); let r; try { r = await listen(audio); } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? say(lang).noAudio : e.message, lang, cart, ...pricedView(cart), audio: null, action: "none", limited: !!e.limited, timings: t }); } text = r.text; lang = r.lang || lang; t.stt = Date.now() - s; }
-      const P = say(lang);
-      const voice = async (msg) => { const s = Date.now(); const out = stream ? { audio: null, audioUrl: speechUrl(msg, lang) } : { audio: await speak(msg, lang) }; t.tts = Date.now() - s; if (audio) console.log(`turn: stt ${t.stt} ms, understand ${t.parse ?? 0} ms, speech ${stream ? "streamed" : t.tts + " ms"}`); return out; };
-      const reply = async (msg, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart, ...pricedView(cart), ...(await voice(msg)), timings: t, ...extra });
-      if (!text && !payload_add) return reply(P.unknown);
-      const p = payload_add ? { ops: [{ action: "add", id: payload_add.id, qty: payload_add.qty, note: "" }], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "", via: "tap", ms: 0 } : await parse(text, [...cart].sort((a, b) => (a.id === last) - (b.id === last)), lang); t.parse = p.ms;
-      Object.assign(t, { via: p.via });
-      const result = applyTurn(cart, p), next = result.cart, pv = pricedView(next), extra = notices(P, p, result), withExtra = (msg) => [extra, msg].filter(Boolean).join(" ");
-      const answer = async (msg, action, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, ...extra, ...(payload_add && action === "none" ? { audio: null } : await voice(msg)), timings: t });   // taps are silent and instant
-      if (p.checkout) return pv.lines.length ? answer(withExtra(menu.payWhen === "after" ? P.sent(pv.total) : P.pay(pv.total)), "checkout") : reply(withExtra(P.empty));
-      if (p.clear && !next.length) return answer(withExtra(P.cleared), "clear");
-      // say what changed, not the whole order; read it all back only when asked
-      const said = changes(P, cart, next), recap = p.recap ? (pv.lines.length ? P.recap(P.list(pv.lines.map((l) => lineText(l, true))), pv.total) : P.empty) : "";
-      const brief = [extra, said, recap].filter(Boolean).join(" ");                 // what must be heard, without the closing question
-      const ask = said && !recap && (next.length ? (cart.length ? P.more[Math.floor(Math.random() * P.more.length)] : `${P.fix} ${P.more[0]}`) : P.empty);
-      const msg = [brief, ask].filter(Boolean).join(" ");
-      if (!result.changed) return reply(msg || p.chat || P.unknown);
-      return answer(msg, "none", { brief });
-    }
+    if (req.method === "POST" && url.pathname === "/api/turn") return await customerTurn(res, JSON.parse((await body(req)).toString()));
 
     if (req.method === "POST" && url.pathname === "/api/checkout") {
       const { cart, lang, table } = JSON.parse((await body(req)).toString());
@@ -245,7 +250,10 @@ async function app(req, res, url, role) {
 
     // owner: this shop's code (to pair more devices), plan limits and today's usage
     if (url.pathname === "/api/phone/sms") return json(res, 200, { provider: smsProvider(), messages: recentSms(menu.shop) });
-    if (url.pathname === "/api/shop-info") { const meta = isMulti() ? getShop(cur().id) : null; return json(res, 200, { name: menu.shop, code: meta?.code || null, multi: isMulti(), limits: getLimits(), selfPath: isMulti() ? (meta?.code ? `/order/${meta.code}` : null) : "/order/-", phone: phoneInfo(meta?.code), usage: usageView(cur()) }); }
+    if (url.pathname === "/api/shop-info") { const meta = isMulti() ? getShop(cur().id) : null, selfPath = isMulti() ? (meta?.code ? `/order/${meta.code}` : null) : "/order/-";
+      // the customer's order page as a QR, at the address this owner is using
+      const origin = url.searchParams.get("origin") || "", selfQr = selfPath && /^https?:\/\/[^\s\/?#]{1,200}$/.test(origin) ? await QRCode.toDataURL(origin + selfPath, { width: 800, margin: 2 }) : null;
+      return json(res, 200, { selfQr, name: menu.shop, code: meta?.code || null, multi: isMulti(), limits: getLimits(), selfPath, phone: phoneInfo(meta?.code), usage: usageView(cur()) }); }
     return json(res, 404, { error: "not found" });
   } catch (e) {
     if (e.invalidAudio) return json(res, 400, { error: e.message });
@@ -322,10 +330,12 @@ ${script}`);
 // ---- customer self-order page: no login. The page opens at /order/<shop code>; the signed session stamp starts the "time to order" clock.
 const selfHits = new Map();
 const speakHits = new Map();
+const voiceHits = new Map();
+const voiceAllowed = (key, max, within = 36e5) => { const now = Date.now(), a = (voiceHits.get(key) || []).filter((t) => now - t < within); if (a.length >= max) return false; a.push(now); voiceHits.set(key, a); return true; };
 const speakAllowed = (ip) => { const now = Date.now(), a = (speakHits.get(ip) || []).filter((t) => now - t < 36e5); if (a.length >= 40) return false; a.push(now); speakHits.set(ip, a); return true; };
 const selfAllowed = (ip) => { const now = Date.now(), a = (selfHits.get(ip) || []).filter((t) => now - t < 36e5); if (a.length >= (+process.env.SELF_ORDERS_PER_HOUR || 20)) return false; a.push(now); selfHits.set(ip, a); return true; };
 async function selfRoute(req, res, p) {
-  const m = p.match(/^\/api\/self\/([^/]+)(\/checkout|\/extend|\/speak|\/estimate)?$/); if (!m) return json(res, 404, { error: "not found" });
+  const m = p.match(/^\/api\/self\/([^/]+)(\/checkout|\/extend|\/speak|\/estimate|\/turn|\/confirm)?$/); if (!m) return json(res, 404, { error: "not found" });
   const t = shopTenant(decodeURIComponent(m[1]).toUpperCase()); if (!t) return json(res, 404, { error: "This shop code is not valid." });
   return await runIn(t, async () => {
     const L = getLimits();
@@ -339,11 +349,20 @@ async function selfRoute(req, res, p) {
     if (m[2] === "/estimate") { const estimate = estimateCart(priceCart(b.cart).lines); return json(res, 200, { queue: queueSummary(), estimate, slots: openSlots(estimate.hi + 2) }); }   // what the customer sees while choosing
     if (m[2] === "/speak") {                                                                  // fixed phrases only, spoken in the customer's language (cached speech; falls back to the phone's own voice)
       if (!speakAllowed(clientIp(req))) return json(res, 429, { error: "Too many requests." });
-      const P = say(b.lang), text = b.key === "final" ? P.selfFinal(menu.shop) : b.key === "timeup" ? P.selfTimeUp(menu.shop, L.extMin) : null;
+      const P = say(b.lang), text = b.key === "welcome" ? P.selfWelcome(menu.shop) : b.key === "final" ? P.selfFinal(menu.shop) : b.key === "timeup" ? P.selfTimeUp(menu.shop, L.extMin) : null;
       return text ? json(res, 200, { text, audio: await speak(text, b.lang) }) : json(res, 400, { error: "unknown phrase" });
     }
     const s = verifySelf(b.session);
     if (!s || s.shop !== t.id) return json(res, 400, { error: "Please start again.", restart: true });
+    if (m[2] === "/turn" || m[2] === "/confirm") {                                            // ordering by voice. No login, so it is capped.
+      const took = Date.now() - s.at; if (took > (L.orderMin + (s.ext ? L.extMin : 0)) * 60e3 + 5000) return json(res, 410, { error: "Time's up. Please start again.", restart: true });
+      if (!voiceAllowed("ip:" + clientIp(req), +process.env.SELF_VOICE_PER_HOUR || 150) || !voiceAllowed("session:" + t.id + s.at, 40) || !voiceAllowed("shop:" + t.id, +process.env.SELF_VOICE_PER_DAY || 500, 864e5))
+        return json(res, 429, { error: "Voice is busy just now. Please tap the items instead." });
+      const known = new Set(menu.items.map((i) => i.id)), lines = (list) => (Array.isArray(list) ? list : []).filter((c) => known.has(c?.id) && c.qty > 0 && c.qty <= 50).slice(0, 50).map((c) => ({ id: c.id, qty: Number(c.qty) }));
+      if (m[2] === "/confirm") { const text = changes(say(b.lang), lines(b.before), lines(b.cart)); return json(res, 200, { text, audio: text ? await speak(text, b.lang) : null }); }
+      if (typeof b.audio === "string" && b.audio.length > 1.4e6) return json(res, 413, { error: "That was too long. Please say it in shorter parts." });
+      return await customerTurn(res, { text: String(b.text || "").slice(0, 300), audio: b.audio, cart: lines(b.cart), lang: replyLang(b.lang), stream: !!b.stream, last: b.last }, true);
+    }
     if (m[2] === "/extend") {                                                                 // "yes, I will finish": one short extension, once
       const used = Date.now() - s.at; if (s.ext) return json(res, 409, { error: "The extra time was already used.", final: true });
       if (used < L.orderMin * 60e3 - 15e3 || used > (L.orderMin + 5) * 60e3) return json(res, 409, { error: "Extra time is only for when your time is up.", restart: used > L.orderMin * 60e3 });

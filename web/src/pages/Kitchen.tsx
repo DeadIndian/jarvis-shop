@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
 import { get, ls, post } from "../lib/api";
-import { beep, speakText } from "../lib/audio";
+import { beep, say, speakText } from "../lib/audio";
 import { fmtQty, lineText } from "../lib/units";
 import type { Chef, Dict, MenuItem, Order, Queue } from "../lib/types";
 
@@ -39,7 +39,7 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
   useEffect(() => { if (loaded && who && who !== "board" && !chefs.some((c) => c.id === who)) setWho(null); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [loaded, chefs, who]);
   useTour("kitchen", [
     { sel: "#main", title: "Orders land here", body: "Each order appears the moment it is paid, with what to make and how long it has waited." },
-    { sel: ["#chefDock", "#boardDock"], title: "Say it when it's ready", body: "Hold the mic and say “order 104 ready”, or tap the button on an order. The counter is told straight away." },
+    { sel: ["#chefDock", "#boardDock"], title: "Say it when it's ready", body: "Tap the mic and tell it, like “order 104 ready” or “what’s next?”, or tap the button on an order. The counter is told straight away." },
   ], loaded, 1200);
   useEvents((e) => {
     if (e.type === "task" && e.chefId === who) { beep(); speakText(e.text, e.lang); }               // spoken ONLY on that chef's device
@@ -50,18 +50,20 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
 
   const me = chefs.find((c) => c.id === who), board = who === "board";
   async function act(url: string, body: Dict = {}) { try { const r = await post(url, body); if (r.error) show(r.error); return r; } catch (e) { show("Failed: " + (e as Error).message); return { error: (e as Error).message }; } finally { load(); } }
-  async function complete(body: Dict) {
-    const r = await act(`/api/chefs/${who}/complete`, body); if (r.error) return;
-    setHeard(body.audio && r.heard ? `Heard: “${r.heard}”` : "");
+  async function complete() {
+    const r = await act(`/api/chefs/${who}/complete`, {}); if (r.error) return;
+    setHeard("");
     if (r.completed) show(r.orderReady ? `Order #${r.order.number} complete. Announced at the counter.` : "Done. Next task coming.", "success");
-    else show(r.heard ? `Heard “${r.heard}”. Say “done” to finish.` : "Nothing to complete.", "info");
+    else show("Nothing to complete.", "info");
+  }
+  // whatever is said goes to the kitchen's agent, which does it and answers aloud
+  async function talk(audio: string) {
+    const r = await act("/api/kitchen/agent", { audio, chef: board ? "" : who }); if (r.error || !r.reply) return;
+    setHeard(r.heard ? `“${r.heard}” — ${r.reply}` : r.reply); say(r.audio, r.reply, r.lang);
   }
   async function ready(body: Dict) {
     const r = await act("/api/ready", body); if (r.error) return;
-    if (!r.results?.length) return show(`Nothing to mark${r.heard ? ` for “${r.heard}”` : ""}. Say “order 104 ready”, “dosa ready” or “2 dosa ready”.`, "info");
-    const list = (done: boolean) => r.results.filter((x: Dict) => !!x.completed === done).map((x: Dict) => "#" + x.number).join(", ");
-    setHeard(r.heard ? `Heard: “${r.heard}”` : "");
-    if (body.audio) show([list(true) && "Ready: " + list(true), list(false) && "Partly done: " + list(false)].filter(Boolean).join(" · "), "success");
+    if (!r.results?.length) return show("Nothing to mark.", "info");
   }
   // Handing over always needs the customer's pickup code (shown on THEIR screen, never spoken). Lost code: only the owner's PIN overrides.
   async function handOver(number: number, path: string, doneMsg: string, id?: string) {
@@ -162,9 +164,9 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
     <>
       <main className="scroll stack" id="main">{loaded && queue && queue.ahead > 0 && <div><QueueChip q={queue} /></div>}{main}</main>
       {heard && <p className="small muted center" id="heard" style={{ padding: "0 16px" }}>{heard}</p>}
-      <div className={`dockrow ${me?.online ? "" : "hide"}`} id="chefDock"><MicButton className="md" onAudio={(audio) => complete({ audio })} onError={show} />
-        <button className="btn success grow" disabled={!me?.task} onClick={() => complete({})}><Icon name="checkCircle" />{pack ? "All packed" : "Done"}</button></div>
-      <div className={`dockrow ${board ? "" : "hide"}`} id="boardDock"><MicButton className="md" onAudio={(audio) => ready({ audio })} onError={show} /><span className="grow muted">Tap and say “order 104 ready” or “dosa ready”</span></div>
+      <div className={`dockrow ${me ? "" : "hide"}`} id="chefDock"><MicButton className="md" onAudio={talk} onError={show} />
+        <button className="btn success grow" disabled={!me?.task} onClick={complete}><Icon name="checkCircle" />{pack ? "All packed" : "Done"}</button></div>
+      <div className={`dockrow ${board ? "" : "hide"}`} id="boardDock"><MicButton className="md" onAudio={talk} onError={show} /><span className="grow muted">Tap and ask: “order 104 ready”, “what’s next?”, “dosa is sold out”</span></div>
       {pass && <PassSheet me={pass} chefs={chefs} staff={staff} onClose={() => setPass(null)} onPick={async (to) => { setPass(null); const r = await act(`/api/chefs/${pass.id}/transfer`, { to }); if (!r.error) show(`Passed to ${r.to}.`, "success"); }} />}
     </>
   );

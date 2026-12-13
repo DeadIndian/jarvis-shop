@@ -18,7 +18,7 @@ const ROUTES = [
   ["POST", "/api/turn", "orders:take"], ["POST", "/api/cart", "orders:take"], ["POST", "/api/confirm", "orders:take"], ["POST", "/api/checkout", "orders:take"],
   ["GET", "/api/kitchen/config", "kitchen:setup"], ["POST", "/api/kitchen/config", "kitchen:setup"],
   ["GET", "/api/kitchen", "kitchen:view"],
-  ["POST", "/api/ready", "kitchen:work"], ["POST", "/api/soldout", "kitchen:work"], ["*", "/api/chefs/", "kitchen:work"], ["POST", "/api/line/", "kitchen:work"],
+  ["POST", "/api/kitchen/agent", "kitchen:work"], ["POST", "/api/ready", "kitchen:work"], ["POST", "/api/soldout", "kitchen:work"], ["*", "/api/chefs/", "kitchen:work"], ["POST", "/api/line/", "kitchen:work"],
   ["POST", "/api/deliver", "orders:settle"], ["*", "/api/order/", "orders:settle"],
   ["GET", "/api/history", "history:view"], ["GET", "/api/history.csv", "history:view"], ["GET", "/api/transactions", "history:view"],
   ["GET", "/api/insights", "insights:view"], ["GET", "/api/briefing", "insights:view"], ["POST", "/api/copilot", "insights:view"], ["*", "/api/summary", "insights:view"],

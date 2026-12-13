@@ -142,7 +142,8 @@ function Today({ pack, bump }: { pack: boolean; bump: number }) {
   async function ask(p: Dict) {
     const id = Date.now() + Math.random(); setHist((h) => [{ id, q: p.text ? `“${p.text}”` : "Listening…", a: null }, ...h]);
     const set = (q: string, a: string) => setHist((h) => h.map((x) => (x.id === id ? { ...x, q, a } : x)));
-    try { const r = await post("/api/copilot", { ...p, lang }); const said = r.heard || p.text || ""; set(said ? `“${said}”` : "", r.error || r.answer); if (!r.error) say(r.audio, r.answer, r.lang); }
+    try { const r = await post("/api/copilot", { ...p, lang }); const said = r.heard || p.text || ""; if (!r.error && !r.answer) return setHist((h) => h.filter((x) => x.id !== id));      // not said to us
+      set(said ? `“${said}”` : "", r.error || r.answer); if (!r.error) say(r.audio, r.answer, r.lang); }
     catch (e) { set("", "Failed: " + (e as Error).message); }
   }
   const f = facts, max = f ? Math.max(1, ...f.week.perDay.map((d: Dict) => d.revenue)) : 1;
@@ -162,7 +163,7 @@ function Today({ pack, bump }: { pack: boolean; bump: number }) {
       <div className="stack">{brief && <>
         <div className="card navy"><div className="row"><span className="grow small muted">Chitragupta says</span><button className="iconbtn" aria-label="Read it to me" style={{ color: "#fff" }} onClick={play}><Icon name="speaker" /></button></div><p>{brief.text}</p></div>
         {(brief.tips || []).length > 0 && <><h3 className="label">Suggestions</h3>{brief.tips.map((t: string) => <div key={t} className="card compact">{t}</div>)}</>}</>}</div>
-      <h3 className="label">Ask Chitragupta</h3>
+      <h3 className="label">Ask Chitragupta, or tell it what to change</h3>
       <div className="row wrap">{(Q[lang] || Q["en-IN"]).map((q) => <button key={q} className="chip" onClick={() => ask({ text: q })}>{pack && q === "What should I prepare tomorrow?" ? "What is running low?" : q}</button>)}</div>
       <div className="stack">{hist.map((h) => <div key={h.id} className="stack tight"><div className="small muted">{h.q}</div><div className="card accent">{h.a ?? "Thinking…"}</div></div>)}</div>
       <form className="inputbar" id="askRow" onSubmit={(e) => { e.preventDefault(); const t = qin.trim(); if (t) { setQin(""); ask({ text: t }); } }}>

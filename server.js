@@ -11,7 +11,7 @@ import { startMailWatcher } from "./src/bankmail.js";
 import { runIn, isMulti, cur } from "./src/tenant.js";
 import { loadState, saveState, ready, settled } from "./src/store.js";
 import { audit } from "./src/db.js";
-import { can, permissionsOf } from "./src/rbac.js";
+import { can, has, permissionsOf } from "./src/rbac.js";
 import { asActor } from "./src/actor.js";
 import { handleAccounts, handleRecords } from "./src/account-routes.js";
 import * as auth from "./src/auth.js";
@@ -21,6 +21,8 @@ import { allowed, track, usageView } from "./src/usage.js";
 import { persist, owesAtPickup, startDue, phoneLeadMs, holdForPickup, flush, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
+import { agentEnabled } from "./src/agent/ask.js";
+import { kitchenAgent, ownerAgent } from "./src/agent/staff.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
 import { ask, llmProvider } from "./src/llm.js";
 import { parse, applyTurn, notices, changes, primary as parserName } from "./src/parser.js";
@@ -70,6 +72,14 @@ function dispatch() { const out = schedule(); for (const a of out) emit("task", 
 const menuView = () => ({ shop: menu.shop, items: menu.items.map((i) => ({ ...i, soldOut: isOut(i.id) })) });
 const profileView = () => ({ id: menu.id, kindLabel: menu.kindLabel, fulfil: menu.fulfil, payWhen: menu.payWhen, table: !!menu.table, words: menu.words, shops: Object.values(profiles).map((p) => ({ id: p.id, label: p.label })) });
 const slipText = (o) => say(KITCHEN_LANG).newOrder(o.number, o.lines.map((l) => lineText(l, true)).join(", "));
+// a chef hands their task to another ("any" = whoever is free first); a busy one is told it is queued
+function passTask(id, to) {
+  const r = transferTask(id, to || "any"); if (r.error) return r;
+  dispatch();
+  if (r.target) { const t = chefsView().find((c) => c.id === r.target); const got = t.task?.number === r.number;   // idle target already got it (spoken by dispatch)
+    if (!got) emit("task", { chefId: r.target, number: r.number, lang: t.lang, text: say(t.lang).queued(chefsView().find((c) => c.id === id).name, r.items.map((i) => lineText(i, true)).join(", ")) }); }
+  return { to: r.targetName || "anyone free" };
+}
 const view = (o) => ({ id: o.id, number: o.number, lines: o.lines, total: o.total, status: o.status, paidAt: o.paidAt, startedAt: o.startedAt, lang: o.lang, table: o.table, method: o.method, source: o.source, payLater: o.payLater || undefined, pickupAt: o.pickupAt, startAt: o.startAt, slot: o.slot, caller: o.caller ? "XXXXXX" + String(o.caller).slice(-4) : undefined });
 
 // handing an order over: the customer's pickup code must match. Without it, only the owner can hand over: from an owner device, or by typing the owner PIN.
@@ -238,6 +248,27 @@ async function app(req, res, url, role, who) {
       const { before = [], cart = [], lang = "en-IN", welcome } = b; const text = welcome ? say(lang).hi(menu.shop) : changes(say(lang), before, cart); return json(res, 200, { text, audio: text ? await speak(text, lang) : null }); }
     if (req.method === "POST" && url.pathname === "/api/tts") { const { text, lang } = JSON.parse((await body(req)).toString()); return json(res, 200, { audio: await speak(String(text || "").slice(0, 300), lang || KITCHEN_LANG) }); }
 
+    // the kitchen's agent: talk to it, and it marks things ready, passes work on and marks dishes sold out
+    if (req.method === "POST" && url.pathname === "/api/kitchen/agent") {
+      const b = JSON.parse((await body(req)).toString()); let text = String(b.text || "").slice(0, 300);
+      const me = chefsView().find((c) => c.id === b.chef), chefId = me?.id || "";
+      if (b.audio) { try { text = (await listen(b.audio)).text; } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? "" : e.message }); } }
+      if (!text) return json(res, 200, { heard: "", reply: "" });
+      const lang = me?.lang || KITCHEN_LANG; let r = null;
+      if (agentEnabled()) try { r = await kitchenAgent(text, { lang, chefId, pass: (to) => passTask(chefId, to) }); } catch (e) { console.warn(`kitchen agent unavailable (${e.message})`); }
+      if (!r) {                                                                    // no model: the plain phrases still work
+        const k = parseKitchen(text), results = [];
+        if (k.numbers.length) k.numbers.forEach((n) => { const x = markOrderReady(n); if (x) results.push(x); });
+        else if (k.dishes.length) k.dishes.forEach((d) => results.push(...allocateDish(d.id, d.qty)));
+        else if (chefId && /\b(done|finish(ed)?|ready|complete(d)?|over)\b/i.test(text)) { const x = completeTask(chefId); if (x) results.push(x); }
+        r = { reply: results.length ? "Done." : "Say “done”, or an order number or dish and “ready”.", changed: !!results.length };
+      }
+      if (r.ignored) return json(res, 200, { heard: "", reply: "" });
+      if (r.menu) emit("menu");
+      if (r.changed) { dispatch(); emit("update"); if (who) audit(who.shop, who, "kitchen.voice_action", text.slice(0, 80)); }
+      return json(res, 200, { heard: text, reply: r.reply, lang, audio: await speak(r.reply, lang) });
+    }
+
     // ---- kitchen setup + chef devices
     if (url.pathname === "/api/kitchen/config") { if (req.method === "POST") { const v = setKitchen(JSON.parse((await body(req)).toString())); dispatch(); return json(res, 200, v); } return json(res, 200, kitchenView()); }
     if (req.method === "POST" && (m = url.pathname.match(/^\/api\/chefs\/([\w-]+)\/(online|complete|free|transfer)$/))) {
@@ -245,11 +276,8 @@ async function app(req, res, url, role, who) {
       if (act === "online") { if (!setOnline(id, b.online !== false)) return json(res, 404, { error: "no such chef" }); dispatch(); return json(res, 200, { chefs: chefsView() }); }
       if (act === "free") { if (!freeChef(id)) return json(res, 404, { error: "no such chef" }); dispatch(); return json(res, 200, { chefs: chefsView() }); }
       if (act === "transfer") {
-        const r = transferTask(id, b.to || "any"); if (r.error) return json(res, 409, r);
-        dispatch();
-        if (r.target) { const t = chefsView().find((c) => c.id === r.target); const got = t.task?.number === r.number;   // idle target already got it (spoken by dispatch); a busy one is told it is queued
-          if (!got) emit("task", { chefId: r.target, number: r.number, lang: t.lang, text: say(t.lang).queued(chefsView().find((c) => c.id === id).name, r.items.map((i) => lineText(i, true)).join(", ")) }); }
-        return json(res, 200, { ok: true, to: r.targetName || "anyone free", chefs: chefsView() });
+        const r = passTask(id, b.to); if (r.error) return json(res, 409, r);
+        return json(res, 200, { ok: true, to: r.to, chefs: chefsView() });
       }
       let heard = b.text || ""; if (b.audio) heard = (await listen(b.audio)).text;   // chef can say "done"
       if ((b.audio || b.text != null) && !/\b(done|finish(ed)?|ready|complete(d)?|over)\b/i.test(heard)) return json(res, 200, { heard, completed: false, reason: "not a done phrase" });
@@ -268,6 +296,14 @@ async function app(req, res, url, role, who) {
       const { audio, text: typed, lang: sel } = JSON.parse((await body(req)).toString()); const t = {};
       let q = typed || "", lang = OL.includes(sel) ? sel : "en-IN";
       if (audio) { const s0 = Date.now(); let r = { text: "", lang: null }; try { r = await listen(audio); } catch (e) { if (!e.invalidAudio) throw e; } q = r.text; if (OL.includes(r.lang)) lang = r.lang; t.stt = Date.now() - s0; }   // answer in the language the owner spoke
+      if (q.trim() && agentEnabled()) try {
+        const s1 = Date.now(), r = await ownerAgent(q.slice(0, 300), { lang, who: who?.id || "owner", facts: facts(), may: { edit: !who || has(who.role, "menu:edit") } }); t.llm = Date.now() - s1;
+        if (r.ignored) return json(res, 200, { heard: "", answer: "", lang, source: "agent", audio: null, timings: t });
+        if (r.menu) emit("menu");
+        if (r.changed) { dispatch(); emit("update"); if (who) audit(who.shop, who, "menu.changed", q.slice(0, 80)); }
+        const s2 = Date.now(), a = await speak(r.reply, lang); t.tts = Date.now() - s2;
+        return json(res, 200, { heard: q, answer: r.reply, lang, source: "agent", audio: a, timings: t });
+      } catch (e) { console.warn(`owner agent unavailable (${e.message})`); }
       const f = facts(); const open = /should|suggest|advice|offer|why|idea|improve|चाहिए|सलाह|ऑफर|क्यों|ఆఫర్|ఎందుకు|సలహా|కొనాలి|చేయాలి/i.test(q) || q.trim().split(/\s+/).length > 7;   // open-ended: let the model reason, fixed rules only for plain fact questions
       let answer = q.trim() && !open ? answerRules(q, f, lang) : null, source = "rules";
       if (!q.trim()) answer = noHear(lang);

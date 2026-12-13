@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Run shop.golla.in from this laptop, and go back to Arena 21 whenever you want. See deploy/README.md.
+# Run demoshop.golla.in from this laptop, with its own Postgres. See deploy/README.md.
 # Arena 21 is only ever READ by this script (rsync/scp pull). It never writes to it, and never stops anything there.
 set -euo pipefail
 cd "$(dirname "$0")"
 
 ARENA=dead@arena21
 ARENA_DIR=/home/dead/chitragupta
-ARENA_TUNNEL=ecc91fc5-78f8-49d0-ad54-2b2e2226abc3     # the Cloudflare tunnel Arena 21 runs ("arena21"); shop.golla.in points here today
-HOST=shop.golla.in
+HOST=demoshop.golla.in
 COMPOSE=(docker compose -f compose.yml)
 UNIT=shop-laptop-tunnel
 say() { printf '\033[1m%s\033[0m\n' "$*"; }
@@ -19,8 +18,10 @@ case "${1:-help}" in
     mkdir -p arena21; umask 077
     rsync -a --delete "$ARENA:$ARENA_DIR/data/" arena21/data/
     scp -q "$ARENA:$ARENA_DIR/.env" arena21/env; chmod 600 arena21/env
-    say "Pulled Arena 21 data and .env into deploy/arena21/ (git-ignored)." ;;
-  up)      "${COMPOSE[@]}" up -d --build; say "Running on http://localhost:3100" ;;
+    say "Pulled Arena 21 data and .env into deploy/arena21/ (git-ignored)."
+           echo "The data is imported into Postgres only while the database is empty." ;;
+  up)      mkdir -p arena21; [ -f arena21/db.env ] || (umask 077; p=$(openssl rand -hex 24); printf 'POSTGRES_PASSWORD=%s\nDATABASE_URL=postgres://chitragupta:%s@db:5432/chitragupta\n' "$p" "$p" > arena21/db.env)
+           "${COMPOSE[@]}" up -d --build; say "Running on http://localhost:3100" ;;
   down)    "${COMPOSE[@]}" down ;;
   logs)    "${COMPOSE[@]}" logs -f --tail=100 app ;;
   status)
@@ -28,8 +29,10 @@ case "${1:-help}" in
     curl -fsS localhost:3100/api/health 2>/dev/null && echo || echo "  (no answer on :3100)"
     systemctl --user is-active "$UNIT" 2>/dev/null | sed 's/^/tunnel: /' || true
     echo "tunnel id file: $( [ -f .tunnel ] && cat .tunnel || echo none )" ;;
-  backup)  # tar of the laptop's data folder, kept in deploy/backups/
-    mkdir -p backups; f="backups/laptop-data-$(date +%Y%m%d-%H%M%S).tgz"; tar czf "$f" -C arena21 data; say "Saved $f" ;;
+  backup)  # the database and the data folder (signing key), kept in deploy/backups/
+    mkdir -p backups; umask 077; t=$(date +%Y%m%d-%H%M%S)
+    "${COMPOSE[@]}" exec -T db pg_dump -U chitragupta chitragupta > "backups/laptop-db-$t.sql"
+    tar czf "backups/laptop-data-$t.tgz" -C arena21 data; say "Saved backups/laptop-db-$t.sql and laptop-data-$t.tgz" ;;
 
   tunnel-create)   # one-time: a NEW tunnel just for the laptop. Does not touch the arena21 tunnel or any DNS record.
     [ -f .tunnel ] && { echo "Already created: $(cat .tunnel)"; exit 0; }
@@ -59,22 +62,12 @@ EOF
     systemctl --user daemon-reload
     say "Tunnel shop-laptop created ($id). Nothing is routed to it yet." ;;
 
-  cutover)         # point shop.golla.in at THIS laptop
+  publish)         # point the public name at this laptop (once), and start the tunnel
     [ -f .tunnel ] || { echo "Run './laptop.sh tunnel-create' first."; exit 1; }
-    read -r -p "Send live traffic for $HOST to this laptop? Arena 21 keeps running untouched. [y/N] " a; [ "$a" = y ] || exit 1
-    "${COMPOSE[@]}" down 2>/dev/null || true
-    ./laptop.sh pull                      # newest orders and shops from Arena 21 right before the switch
-    ./laptop.sh up
-    systemctl --user start "$UNIT"; sleep 4
+    systemctl --user restart "$UNIT"; sleep 4
     systemctl --user is-active "$UNIT" >/dev/null || { echo "tunnel failed to start; DNS NOT changed"; exit 1; }
-    cloudflared tunnel route dns --overwrite-dns "$(cat .tunnel)" "$HOST"
-    say "$HOST now points at this laptop. Undo any time with: ./laptop.sh rollback" ;;
+    cloudflared tunnel route dns "$(cat .tunnel)" "$HOST"       # no --overwrite: never takes a name away from something else
+    say "https://$HOST now points at this laptop." ;;
 
-  rollback)        # point shop.golla.in back at Arena 21
-    ./laptop.sh backup || true            # keep any orders taken here
-    cloudflared tunnel route dns --overwrite-dns "$ARENA_TUNNEL" "$HOST"
-    systemctl --user stop "$UNIT" 2>/dev/null || true
-    say "$HOST points at Arena 21 again (tunnel $ARENA_TUNNEL). The laptop app is still running on :3100 if you want it; './laptop.sh down' stops it." ;;
-
-  *) sed -n '2,3p' "$0"; echo "commands: pull | up | down | logs | status | backup | tunnel-create | cutover | rollback" ;;
+  *) sed -n '2,3p' "$0"; echo "commands: pull | up | down | logs | status | backup | tunnel-create | publish" ;;
 esac

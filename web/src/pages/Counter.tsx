@@ -4,6 +4,7 @@ import { Sheet, useDialogs } from "../components/Sheet";
 import { QueueChip, Status, etaText } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
+import { Rest } from "../components/Rest";
 import { MenuGrid, Slip, voiceStatus } from "../components/Order";
 import { useTour } from "../lib/useTour";
 import { base, get, post } from "../lib/api";
@@ -143,6 +144,7 @@ function CounterBody() {
           <button className="btn" id="checkout" disabled={!lines.length || checkingOut} onClick={() => checkout()}>{after ? "Send" : "Checkout"}</button>
         </div>
       </aside>
+      <Rest busy={phase !== "idle" || speaking || !!modal || checkingOut || textOpen} resume={lines.length > 0} />
       {modal?.k === "sent" && <SentSheet order={modal.order} pin={modal.pin} onClose={closeModal} />}
       {modal?.k === "pay" && <PaymentSheet key={modal.order.id + modal.billing} {...modal} mock={cfg.mock} payMode={cfg.payMode} lang={lang} onClose={closeModal} onPaid={() => { if (!modal.billing) reset(); loadReady(); }} onCancel={(emptyCart) => { setModal(null); cancelOrder(modal.order, modal.qr, emptyCart); }} onDismiss={() => { setModal(null); if (!modal.billing) cancelOrder(modal.order, modal.qr, false); else loadReady(); }} />}
       {modal?.k === "handover" && <Handover order={modal.order} after={after} onClose={closeModal} onBill={(order, qr, payUrl) => setModal({ k: "pay", order, qr, payUrl, billing: true })} onDone={(m) => { closeModal(); show(m, "success"); }} />}

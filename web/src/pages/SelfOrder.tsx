@@ -3,6 +3,7 @@ import { useParams } from "react-router-dom";
 import { Empty, QueueChip, Skeleton, clockTime, etaText } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { VoiceOrder } from "../components/VoiceOrder";
+import { Rest } from "../components/Rest";
 import { MenuGrid, Slip } from "../components/Order";
 import { say, stopSpeaking } from "../lib/audio";
 import { LANGS } from "../lib/cart";
@@ -135,6 +136,7 @@ export function SelfOrder() {
               <button className="btn block" disabled={!count || busy || paused} onClick={order}>{busy ? "Placing…" : count ? `${cfg.payOnline ? "Pay" : "Order"} ₹${total}` : "Pick something"}</button></>}
         </footer>
       </main>
+      {left > 0 && !up && <Rest busy={live.phase !== "idle" || live.speaking || busy} resume={count > 0} />}
     </div>
   );
 }

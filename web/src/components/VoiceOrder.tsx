@@ -16,7 +16,7 @@ export function VoiceOrder({ code, lang, live, onError }: { code: string; lang: 
   return (
     <div className="stack tight" id="voiceOrder">
       <div className="row" style={{ justifyContent: "center" }}>
-        <MicButton live className="md" {...live.mic} onStart={() => live.greet(greeting.current)} onError={onError} />
+        <MicButton id="mic" live className="md" {...live.mic} onStart={() => live.greet(greeting.current)} onError={onError} />
         <span className="small muted" aria-live="polite">{status}</span>
       </div>
     </div>

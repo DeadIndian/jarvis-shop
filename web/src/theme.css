@@ -494,3 +494,13 @@ input, select { font-size: 16px; } /* stops iOS zooming into fields */
   .orderPanel .btn { min-height: 48px; }
   .readyRow .chip { min-height: 28px; }
 }
+
+/* ---- resting: everything dims behind one button ---- */
+.rest { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 24px; padding: 24px; background: #00143aeb; color: #fff; animation: dim .4s ease-out; cursor: pointer; }
+.rest-talk { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; width: min(240px, 70vw); aspect-ratio: 1; border: 0; border-radius: 50%; background: var(--sky); color: var(--navy); font-size: 20px; font-weight: 650; cursor: pointer; box-shadow: 0 0 0 14px #00baf233, 0 0 0 30px #00baf214; }
+.rest-talk svg { width: 64px; height: 64px; }
+.rest-talk:active { transform: scale(.97); }
+.rest-talk:focus-visible { outline: 3px solid #fff; outline-offset: 6px; }
+.rest-hint { margin-top: 16px; font-size: 14px; color: #ffffffb3; }
+@keyframes dim { from { opacity: 0; } }
+body:has(.tour) .rest { display: none; }   /* the guided tour has the screen */

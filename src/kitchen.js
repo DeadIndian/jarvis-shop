@@ -88,7 +88,7 @@ export function completeTask(chefId) {
   const c = find(chefId); if (!c?.task) return null;
   const work = parts(c.task).map((p) => ({ o: orderOf(p.number), ids: p.lineIds })).filter((p) => p.o);
   if (!work.length) { drop(c); return null; }
-  work.forEach(({ o, ids }, i) => o.lines.filter((l) => ids.includes(l.id)).forEach((l) => { l.done = l.qty; l.chefId = null; l.doneAt = Date.now(); if (!l.batchQty || i === 0) etaHooks.line?.(o, l); }));
+  work.forEach(({ o, ids }, i) => o.lines.filter((l) => ids.includes(l.id)).forEach((l) => { l.done = l.qty; l.chefId = null; l.doneBy = chefId; l.doneAt = Date.now(); if (!l.batchQty || i === 0) etaHooks.line?.(o, l); }));
   drop(c); const done = work.map(({ o }) => ({ order: o, completed: finish(o) })); persist();                  // a batch can finish several orders at once
   return { order: (done.find((d) => d.completed) || done[0]).order, completed: done.some((d) => d.completed), all: done };
 }

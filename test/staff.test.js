@@ -30,6 +30,13 @@ let r = await kitchen("that one is done");
 assert.equal(o.status, "ready");
 assert.ok(r.changed);
 
+// what was done is in front of the agent, and a look-up changes nothing
+script = [[["look_up_order", { number: o.number }]], "One order done today."];
+seen = []; r = await kitchen("how many orders are done until now");
+assert.match(seen[0].messages.at(-1).content, /"orders_done":1.*"items_made":\{"[^"]*Chai[^"]*":2\}.*by Ravi/);
+assert.ok(!r.changed);
+assert.ok(!seen[0].messages.at(-1).content.includes("sales_rupees"), "the kitchen is not told the money");
+
 script = [[["set_sold_out", { item: "samosa", sold_out: true }]], "Samosa is off."];
 seen = []; r = await kitchen("no more samosas");
 assert.ok(r.menu && O.isOut("samosa"));

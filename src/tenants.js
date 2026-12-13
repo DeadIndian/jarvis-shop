@@ -75,7 +75,7 @@ export function verify(token) {
 
 // ---- what each role may call (owner = everything)
 const RULES = {
-  counter: [["*", "/api/config"], ["POST", "/api/turn"], ["POST", "/api/checkout"], ["*", "/api/order/"], ["GET", "/api/kitchen"], ["POST", "/api/tts"], ["GET", "/api/events"], ["POST", "/api/deliver"]],
+  counter: [["*", "/api/config"], ["POST", "/api/turn"], ["POST", "/api/checkout"], ["*", "/api/order/"], ["GET", "/api/kitchen"], ["POST", "/api/tts"], ["POST", "/api/confirm"], ["GET", "/api/events"], ["POST", "/api/deliver"]],
   kitchen: [["*", "/api/config"], ["GET", "/api/kitchen"], ["POST", "/api/ready"], ["POST", "/api/deliver"], ["POST", "/api/soldout"], ["*", "/api/chefs/"], ["POST", "/api/line/"], ["POST", "/api/order/"], ["POST", "/api/tts"], ["GET", "/api/events"]],
 };
 export function can(role, method, path) {

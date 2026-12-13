@@ -14,7 +14,7 @@ export async function handleAccounts(req, res, url, { json, body, who }) {
   const read = async () => JSON.parse((await body(req)).toString() || "{}");
   // the test shop's PIN is public: a visitor must not be able to lock others out of it, or see who else is on it
   if (/^\/api\/(staff|security)/.test(p) && demoOn() && getShop(who.shop).code === DEMO.code) {
-    if (post) json(res, 403, { error: "staff and security settings can't be changed in the test shop. Create your own shop to try them." });
+    if (post) json(res, 403, { error: "staff and security settings can't be changed in the demo shop. Create your own shop to try them." });
     else json(res, 200, p === "/api/staff" ? { users: [], me: null } : { quickJoin: true, sessions: [] });
     return true;
   }

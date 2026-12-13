@@ -25,8 +25,8 @@ export async function createShop({ name, profile, pin }, code, { quickJoin = tru
   shopRows.set(id, shop); return shop;
 }
 
-// ---- test shop: a published code and owner PIN, so anyone can try an install without signing up (only when DEMO_SHOP is on)
-export const DEMO = { code: "ZQ8N3B", pin: "123456", name: "Test Shop", profile: "kirana" };
+// ---- demo shop: a published code and owner PIN, so anyone can try an install without signing up (only when DEMO_SHOP is on)
+export const DEMO = { code: "GW2B2J", pin: "123456", name: "Annapurna Tiffins", profile: "tiffin" };
 export const demoOn = () => isMulti() && /^(1|true|yes|on)$/i.test(process.env.DEMO_SHOP || "");
 /** Creates the test shop once. Returns it when newly created, null when it already exists. */
 export const ensureDemoShop = async () => (shopByCode(DEMO.code) ? null : createShop(DEMO, DEMO.code));

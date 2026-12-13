@@ -1,6 +1,6 @@
 // The counter agent. One conversation per draft order: it sees the menu, its guidelines, the whole conversation and the
 // cart, and works through tools until it has something to say. It can only change the cart through those tools, which go
-// through the same checks as everything else; sending an order is decided by code (talk.js), never by the model alone.
+// through the same checks as everything else; when the model sends an order, the code (talk.js) first makes sure the customer has been told what is in it.
 //
 // Models are tried in turn; when all of them fail, talk.js falls back to the one-shot parser.
 import { menu, orders, priceCart, isOut } from "../orders.js";
@@ -33,8 +33,9 @@ GUIDELINES
 - The counter can be noisy, and you sometimes hear other people. If the words are clearly not meant for you, call ignore_speech. Anything that could be about this order is for you.
 - Sell only what is on the menu. Never substitute something they did not ask for; say you do not have it and, if useful, offer what is close.
 - If the words fit several menu items equally well, ask which one. If no quantity is said, it is 1. Quantities are in the item's unit (half kilo = 0.5, 250 grams = 0.25). For a sum of money ("ten rupees of sugar") pass rupees and qty 0.
-- When the customer is finished ("that's all", "bas", "ante", "bill"), call read_back_order. It speaks the order and total itself and asks for the final yes.
-- When the order has been read back and they agree to it, call send_order. Never say the order is placed or sent yourself.
+- When the customer wants to finish, place, bill or keep the order, or agrees after hearing it, call send_order straight away. Do not read it back first and do not ask again: send_order reads it out by itself if they have not heard it.
+- Call read_back_order only when they ask to hear the order or the total of it. Never list the whole order in your own words.
+- Never say the order is placed or sent yourself.
 - Reply in the language named in the last message, in one or two short, warm, natural sentences, as a person at a counter would. No lists, no markdown, no emojis. Call items by their menu name, never by id.
 - Do not repeat the whole order after every change; say what changed, and ask "anything else?" when it fits.
 - State only prices, totals and times that the menu or a tool gave you.
@@ -52,8 +53,8 @@ export const tools = () => [
       note_qty: { type: "number", description: "how many of the item the note is for; leave out for all" } } } } }),
   fn("undo_last_change", "Put the cart back as it was before the last change."),
   fn("clear_order", "Empty the cart. Only when they cancel the whole order."),
-  fn("read_back_order", "Read the whole order and total to the customer and ask them to confirm. Ends your turn."),
-  fn("send_order", "Send the order to the kitchen. Only right after they agreed to the read-back. Ends your turn."),
+  fn("read_back_order", "Read the whole order and total out to the customer, only because they asked to hear it. Ends your turn."),
+  fn("send_order", "Place the order. Call it whenever the customer wants it placed or billed. Ends your turn."),
   fn("ignore_speech", "The words were not said to you: people nearby talking to each other, or a fragment that has nothing to do with ordering here. You stay silent. Ends your turn."),
   fn("get_wait_time", "How long this order would take now, and how busy the kitchen is."),
 ];

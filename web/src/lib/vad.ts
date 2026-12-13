@@ -26,3 +26,22 @@ export function bargeDetector(o = BARGE) {
   let loud = 0;
   return (level: number, ms: number): boolean => { loud = level > o.level ? loud + ms : Math.max(0, loud - ms); return loud >= o.ms; };
 }
+
+// Who is talking to the device: someone beside it is much louder than the room behind them. The room's level is followed
+// from everything that does not pass, so neighbours talking raise the bar a little and are never taken for the customer.
+export const GATE = { floor: 0.015, overRoom: 3, maxRoom: 0.02, window: 512 };
+export function roomGate(o = GATE) {
+  let room = 0.004;
+  const needed = () => Math.max(o.floor, room * o.overRoom);
+  return {
+    needed,
+    hear(level: number, ms: number) { if (level < needed()) room = Math.min(o.maxRoom, level < room ? level : room + (level - room) * Math.min(1, ms / 4000)); },
+  };
+}
+/** How loud the louder parts of an utterance are: the mean of its top fifth, so that pauses do not count against it. */
+export function loudness(pcm: ArrayLike<number>, window = GATE.window): number {
+  const levels: number[] = [];
+  for (let i = 0; i + window <= pcm.length; i += window) { let sum = 0; for (let j = i; j < i + window; j++) sum += pcm[j] * pcm[j]; levels.push(Math.sqrt(sum / window)); }
+  const top = levels.sort((a, b) => b - a).slice(0, Math.max(1, Math.ceil(levels.length / 5)));
+  return top.length ? top.reduce((s, x) => s + x, 0) / top.length : 0;
+}

@@ -29,6 +29,8 @@ GUIDELINES
 - Make all the changes the customer asked for in one change_order call. Use what was said earlier to understand "it", "that", "the other one", "same again", "make it two", "no, I meant".
 - "one dosa without onion and one plain" is TWO dosas in one op: add, qty 2, note "without onion", note_qty 1. Count every one they mention.
 - If they correct themselves, only the final intention counts. To take back your last change, use undo_last_change.
+- A question about what you have or what it costs is not an order: answer it and change nothing.
+- The counter can be noisy, and you sometimes hear other people. If the words are clearly not meant for you, call ignore_speech. Anything that could be about this order is for you.
 - Sell only what is on the menu. Never substitute something they did not ask for; say you do not have it and, if useful, offer what is close.
 - If the words fit several menu items equally well, ask which one. If no quantity is said, it is 1. Quantities are in the item's unit (half kilo = 0.5, 250 grams = 0.25). For a sum of money ("ten rupees of sugar") pass rupees and qty 0.
 - When the customer is finished ("that's all", "bas", "ante", "bill"), call read_back_order. It speaks the order and total itself and asks for the final yes.
@@ -52,6 +54,7 @@ export const tools = () => [
   fn("clear_order", "Empty the cart. Only when they cancel the whole order."),
   fn("read_back_order", "Read the whole order and total to the customer and ask them to confirm. Ends your turn."),
   fn("send_order", "Send the order to the kitchen. Only right after they agreed to the read-back. Ends your turn."),
+  fn("ignore_speech", "The words were not said to you: people nearby talking to each other, or a fragment that has nothing to do with ordering here. You stay silent. Ends your turn."),
   fn("get_wait_time", "How long this order would take now, and how busy the kitchen is."),
 ];
 
@@ -155,6 +158,7 @@ export async function agentTurn(d, text, ctx) {
         const name = call.function?.name; let out;
         if (name === "read_back_order") { end ||= "read"; out = { ok: true }; }
         else if (name === "send_order") { end = "send"; out = { ok: true }; }
+        else if (name === "ignore_speech") { end ||= "ignore"; out = { ok: true }; }
         else { try { out = run(name, JSON.parse(call.function?.arguments || "{}"), d, ctx, turn); } catch (e) { out = { error: e.message }; } }
         messages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(out) });
       }
@@ -165,6 +169,7 @@ export async function agentTurn(d, text, ctx) {
   }
   // what was done, for the next turns: the calls and their results, not the retry
   turn.trace = messages.slice(mine).filter((m) => m.role === "tool" || m.tool_calls);
+  if (end === "ignore" && !turn.acted) return { ...ctx.ignore(), ...meta() };
   if (end === "send") return { ...ctx.send(), ...meta(), trace: turn.trace };
   if (end === "read") return { ...ctx.readBack(turn.problems.join(" ")), ...meta(), trace: turn.trace };
   if (!reply || !trusted(reply, d, text, turn)) {               // say it from the facts instead

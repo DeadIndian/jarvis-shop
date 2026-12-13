@@ -10,7 +10,7 @@ let shared: AudioContext | undefined;
 export async function recordWav(stopSignal: Promise<void>, onLevel?: (level: number) => void): Promise<string | null> {
   shared ||= new AudioContext();
   const ctx = shared; await ctx.resume();
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
   let src: MediaStreamAudioSourceNode | undefined, proc: ScriptProcessorNode | undefined;
   let chunks: Float32Array[] = [], listen = endpointer(), over = bargeDetector(), during = isSpeaking();
   const rate = ctx.sampleRate;

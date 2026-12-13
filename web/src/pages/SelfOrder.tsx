@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
-import { Art, Empty, QueueChip, Skeleton, clockTime, etaText } from "../components/ui";
+import { Empty, QueueChip, Skeleton, clockTime, etaText } from "../components/ui";
 import { Icon } from "../components/Icon";
 import { VoiceOrder } from "../components/VoiceOrder";
+import { MenuGrid, Slip } from "../components/Order";
 import { say, stopSpeaking } from "../lib/audio";
 import { LANGS } from "../lib/cart";
 import { useTalk } from "../lib/talk";
-import { fmtQty, unitPrice } from "../lib/units";
 import type { CartItem, Dict, Eta, MenuItem, Queue, Slot } from "../lib/types";
 
 // Customer self-order page, opened from the shop's QR or link: pick, pay, done. No login. The clock is the owner's "time to order" limit.
@@ -84,8 +84,7 @@ export function SelfOrder() {
     const id = setTimeout(async () => { try { const r = await fetch(`/api/self/${encodeURIComponent(code)}/estimate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cart }) }); if (r.ok) setEst(await r.json()); } catch { /* keep the last one */ } }, 350);
     return () => clearTimeout(id);
   }, [cart, cfg, code]);
-  const qtyOf = (id: string) => cart.find((c) => c.id === id)?.qty || 0;
-  const change = (i: MenuItem, d: number) => live.tap(i.id, live.qty(i.id) + d * (i.step && i.step < 1 ? i.step : 1));
+  const change = (i: MenuItem, d: 1 | -1) => live.tap(i.id, live.qty(i.id) + d * (i.step && i.step < 1 ? i.step : 1));
   const total = useMemo(() => cart.reduce((s, c) => s + Math.round(c.qty * (cfg?.items.find((i) => i.id === c.id)?.price || 0)), 0), [cart, cfg]);
   const count = cart.length, up = !!cfg && left === 0 && (!!prompt || stopped);
   const [slot, setSlot] = useState(0), slots = est?.slots || cfg?.slots || [], chosen = slots.some((x) => x.at === slot) ? slot : 0;   // 0 = as soon as possible
@@ -121,15 +120,10 @@ export function SelfOrder() {
           <span className={`chip ${left <= 30 ? "on" : ""}`} role="timer" aria-label="Time left to order" style={{ marginRight: 16 }}>{mmss(left)}</span></header>
         <div className="scroll" style={{ flex: 1, overflowY: "auto" }}>
           {(est?.queue || cfg.queue) && <div style={{ marginBottom: 12 }}><QueueChip q={est?.queue || cfg.queue} />{(est?.queue || cfg.queue)?.paused && <p className="muted" role="alert" style={{ marginTop: 8 }}>The kitchen is very busy. {slots.length ? "You can still book a later pickup time." : "Please check again in a few minutes."}</p>}</div>}
-          <div className="dishes">{cfg.items.map((i) => { const q = qtyOf(i.id); return (
-            <div key={i.id} className={`dish ${q ? "picked" : ""}`} style={{ cursor: "default" }}>
-              <Art item={i} />{i.soldOut && <span className="tag">Sold out</span>}<span className="name">{i.name}{cart.find((c) => c.id === i.id)?.note && <span className="small muted"> ({cart.find((c) => c.id === i.id)!.note})</span>}</span>
-              <span className="price"><span>{unitPrice(i)}</span>
-                {q ? <span className="stepper"><button className="iconbtn" aria-label={`Less ${i.name}`} onClick={() => change(i, -1)}>−</button><b>{fmtQty(q, i.unit)}</b><button className="iconbtn" aria-label={`More ${i.name}`} onClick={() => change(i, 1)}><Icon name="plus" /></button></span>
-                  : <button className="add" aria-label={`Add ${i.name}`} disabled={i.soldOut} onClick={() => change(i, 1)} style={{ border: 0 }}><Icon name="plus" /></button>}</span>
-            </div>); })}</div>
+          <MenuGrid items={cfg.items} cart={cart} onStep={change} />
         </div>
-        <footer>
+        <footer className="orderTray">
+          {count > 0 && !up && <div className="orderLines"><Slip items={cfg.items} cart={cart} onStep={change} onRemove={(id) => live.tap(id, 0)} /></div>}
           {up ? <><p className="muted" role="alert" style={{ textAlign: "center" }}>{prompt}</p>
               {stopped ? <button className="btn block" onClick={start}>Start again</button>
                 : <div className="row"><button className="btn grow" onClick={extend}>Yes, {cfg.extMin} more min</button><button className="btn secondary grow" onClick={finish}>No, step aside</button></div>}</>

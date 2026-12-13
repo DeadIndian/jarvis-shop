@@ -112,8 +112,8 @@ Everything is optional in `.env` (see `.env.example` and the README tables). Key
 ## Deployment (shop.golla.in)
 
 - Runs on **Arena 21** (`ssh dead@arena21`), folder `/home/dead/chitragupta`, a git checkout of `origin/main`. Unit `chitragupta.service` runs `node --env-file=.env server.js` on port 3100, `Restart=always`.
-- Update recipe: `git pull --ff-only`, `npm ci --omit=dev`, `cd web && npm ci && npm run build`, then restart. No sudo: restart with `kill -TERM $(systemctl show chitragupta -p MainPID --value)` (SIGTERM flushes state).
-- shop.golla.in is a Cloudflare CNAME to the `arena21` tunnel. The laptop alternative is `deploy/laptop.sh` (pull, up, down, backup, cutover, rollback). Never serve from laptop and Arena 21 at once: data would split.
+- Production is VishalGopu/jarvis-shop `main`; Arena 21 updates itself from it and changes arrive by pull request. See `deploy/README.md`.
+- shop.golla.in is a Cloudflare CNAME to the `arena21` tunnel. The development copy is demoshop.golla.in, run from a laptop with `deploy/laptop.sh`, with its own data.
 - Arena 21's `.env` is not in git. Current state: Razorpay Test Mode (`PAYMENT_MODE=razorpay` with `rzp_test_` keys), Sarvam and Groq on, WhatsApp on.
 - Full notes: `deploy/README.md`, `docs/TEST_GUIDE.md`.
 

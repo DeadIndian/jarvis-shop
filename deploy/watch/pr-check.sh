@@ -23,7 +23,7 @@ while read -r n sha; do
   git diff pr...origin/main > "$work/review/main-since.diff"
   if git -c user.name=check -c user.email=check@localhost merge -q --no-edit pr >/dev/null 2>&1; then
     merge="merges cleanly"
-    if timeout 900 env -i PATH="$PATH" HOME="$HOME" TMPDIR="$work/tmp" bash -c 'npm ci --no-audit --no-fund && npm test && cd web && npm ci --no-audit --no-fund && npm run build' > "$work/test.log" 2>&1
+    if timeout 900 env -i PATH="$PATH" HOME="$HOME" TMPDIR="$work/tmp" bash -c 'npm ci --no-audit --no-fund && (cd web && npm ci --no-audit --no-fund && npm run build) && npm test' > "$work/test.log" 2>&1
     then tests="tests and web build pass"; else tests="TESTS OR BUILD FAIL"; fi
   else
     merge="CONFLICTS in: $(git diff --name-only --diff-filter=U | tr '\n' ' ')"; tests="not run"

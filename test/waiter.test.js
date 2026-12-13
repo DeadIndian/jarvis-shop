@@ -62,6 +62,12 @@ script = [[add("samosa", 1)], "One Samosa added."];
 assert.equal((await say("yes", { heard: d.rev })).action, "none");
 assert.ok(d.cart.some((c) => c.id === "samosa"));
 
+// talk that is not for us: silence, and it is not remembered
+const before = d.chat.length, had = JSON.stringify(d.cart);
+script = [[["ignore_speech"]]];
+r = await say("did you watch the match yesterday");
+assert.deepEqual([r.action, r.reply, d.chat.length, JSON.stringify(d.cart)], ["ignored", "", before, had]);
+
 // every model down: the offline parser still takes the order
 script = [];
 r = await say("one chai");

@@ -42,16 +42,8 @@
   --secondary: var(--navy); --on-secondary: #fff; --secondary-c: #dce6f7; --on-secondary-c: var(--navy);
   --sh1: 0 1px 2px #012b720d;
 }
-@media (min-width: 1000px) {
-  :root[data-theme="dark"] .app.counter .side {
-    color: var(--fg);
-    --fg: #0b1b33; --muted: #5b6b80; --surface: #fff; --container: #f5f9fd; --variant: #eef4fa;
-    --line: #d5e1ec; --outline: #8a9bb0; --ring: var(--navy); --primary-c: #d9f4fd; --on-primary-c: var(--navy);
-    --secondary: var(--navy); --on-secondary: #fff; --secondary-c: #dce6f7; --on-secondary-c: var(--navy);
-  }
-}
 /* a navy panel: the one strong blue moment on a light page (and on a white card in dark) */
-:root:root .card.navy, :root:root .total, :root:root .demo-card {
+:root:root .card.navy, :root:root .demo-card {
   --fg: #fff; --muted: #ffffffb8; --line: #ffffff40; --variant: #ffffff1f; --outline: #ffffff80; --ring: #fff;
   background: var(--navy); border-color: var(--navy); color: #fff;
 }
@@ -117,7 +109,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .card.row, .card.stack { display: flex; }
 button.card, .card.tap { cursor: pointer; transition: border-color .15s, box-shadow .15s; }
 button.card:hover, .card.tap:hover { border-color: var(--primary); }
-.card.navy, .total { box-shadow: var(--sh2); }
+.card.navy { box-shadow: var(--sh2); }
 
 /* status chips and banners */
 .status { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: 999px; background: var(--variant); color: var(--muted); font-size: 12px; line-height: 16px; white-space: nowrap; }
@@ -168,11 +160,7 @@ dialog.alert .body { display: flex; flex-direction: column; gap: 16px; padding: 
 .skeleton { height: 24px; border-radius: 12px; background: var(--variant); animation: pulse .8s ease-in-out infinite alternate; }
 @keyframes pulse { from { opacity: .4; } to { opacity: 1; } }
 
-/* counter: bubble, cart, total bar, dock */
-.bubble { padding: 16px; border-radius: 18px; background: var(--container); border: 1px solid var(--line); border-left: 4px solid var(--primary); color: var(--fg); }
-.bubble .small { color: var(--muted); }
-.cartline.fresh { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); animation: rise .25s ease-out; }
-.bubble.me { align-self: flex-end; max-width: 85%; border-left: 1px solid var(--line); background: transparent; color: var(--muted); }
+/* counter and ordering */
 .voicestate { min-height: 1.4em; text-align: center; font-weight: 600; color: var(--muted); flex: none; }
 .stepper { display: flex; align-items: center; border-radius: 999px; background: var(--variant); }
 .stepper b { min-width: 40px; text-align: center; font-weight: 600; white-space: nowrap; }
@@ -256,9 +244,6 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
 
 /* menu: picture cards on the counter, thumbnails in the owner's list */
 .art { display: block; width: 100%; height: auto; stroke: none; fill: black; filter: var(--art-filter); }
-.hint { padding: 12px 16px; border-radius: 14px; background: var(--primary-c); color: var(--on-primary-c); text-align: center; }
-.menuhead { margin-top: 8px; }
-.dishes { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; flex: none; }
 .dish { position: relative; display: flex; flex-direction: column; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 18px; background: var(--surface); color: var(--fg); text-align: left; cursor: pointer; box-shadow: var(--sh1); transition: border-color .15s, box-shadow .15s, transform .12s; }
 .dish:hover { border-color: var(--primary); }
 .dish:active { transform: scale(.97); }
@@ -294,26 +279,23 @@ th { color: var(--muted); font-size: 12px; font-weight: 600; }
 .tour-dots i.on { background: var(--primary); width: 18px; border-radius: 4px; }
 
 /* scrollbars: thin, quiet, and away from the content */
-.scroll, .hscroll, .sideLines, dialog { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
-.scroll::-webkit-scrollbar, .sideLines::-webkit-scrollbar { width: 8px; height: 8px; }
-.scroll::-webkit-scrollbar-thumb, .sideLines::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+.scroll, .hscroll, .orderLines, dialog { scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+.scroll::-webkit-scrollbar, .orderLines::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll::-webkit-scrollbar-thumb, .orderLines::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
 
 /* ---- responsive: same theme, more room ---- */
-.mainCol, .side { display: contents; }
 .app { padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
 html { -webkit-text-size-adjust: 100%; }
 .scroll, .hscroll { overscroll-behavior: contain; }
 .btn, .iconbtn, .chip, .dish, .tabs button, .pad button, .mic { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 input, select { font-size: 16px; } /* stops iOS zooming into fields */
-.sideLines { display: none; }
 
 @media (max-width: 360px) {
   .scroll { padding: 12px; }
   .page > .scroll, .page > footer { padding-left: 16px; padding-right: 16px; }
   .two { grid-template-columns: 1fr; }
-  .dishes { grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .pad { grid-template-columns: repeat(3, 64px); } .pad button { width: 64px; height: 64px; }
-  .total { margin: 0 12px; padding: 12px; } .display { font-size: 28px; line-height: 36px; }
+  .pad { grid-template-columns: repeat(3, 64px); } .pad button { width: 64px; height: 64px; } 
+  .display { font-size: 28px; line-height: 36px; }
 }
 @media (max-height: 480px) and (orientation: landscape) {
   .mic { width: 56px; height: 56px; margin: 8px; } .mic svg { width: 28px; height: 28px; }
@@ -322,9 +304,8 @@ input, select { font-size: 16px; } /* stops iOS zooming into fields */
 /* tablets and up */
 @media (min-width: 720px) {
   .app { max-width: 760px; } .app.wide { max-width: 1120px; }
-  .scroll { padding: 24px; } .hscroll { padding: 8px 24px; } .banner { margin: 8px 24px 0; } .total { margin: 0 24px; }
+  .scroll { padding: 24px; } .hscroll { padding: 8px 24px; } .banner { margin: 8px 24px 0; }
   .top { padding: 0 16px 0 24px; }
-  .dishes { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: 16px; }
   .dish:not(:disabled):hover { box-shadow: var(--sh2); transform: translateY(-2px); }
   .card.tap:hover, button.card:hover { box-shadow: var(--sh2); }
   .btn:not(:disabled):hover { filter: brightness(1.08); } .btn.secondary:hover, .btn.tertiary:hover { background: var(--variant); filter: none; }
@@ -338,15 +319,6 @@ input, select { font-size: 16px; } /* stops iOS zooming into fields */
 /* laptops and desktops */
 @media (min-width: 1000px) {
   /* counter: menu on the left, the order and mic as a side panel */
-  .app.counter { max-width: 1280px; display: grid; grid-template-columns: minmax(0, 1fr) 400px; grid-template-rows: auto auto minmax(0, 1fr); column-gap: 24px; }
-  .app.counter > #top, .app.counter > #banners { grid-column: 1 / -1; }
-  .app.counter .mainCol { display: flex; flex-direction: column; min-height: 0; grid-column: 1; grid-row: 3; }
-  .app.counter .side { display: flex; flex-direction: column; justify-content: flex-end; gap: 12px; min-height: 0; grid-column: 2; grid-row: 3; margin: 0 0 24px; padding: 24px; border: 1px solid var(--line); border-radius: 24px; background: var(--container); }
-  .app.counter .side .total { margin: 0; } .app.counter .side #textRow { padding: 0 !important; }
-  .app.counter .side .dock { padding: 0; } .app.counter .side .dock > :last-child { min-width: 160px; }
-  .app.counter .scroll { padding: 24px 24px 24px 0; }
-  .app.counter .hscroll { padding-left: 0; }
-  .dishes { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
   .top { border-bottom: 0; background: transparent; padding-left: 0; }
   .app.kitchen, .app.wide { max-width: 1280px; }
   .grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
@@ -358,12 +330,6 @@ input, select { font-size: 16px; } /* stops iOS zooming into fields */
   .app.kitchen > .scroll { padding-right: 24px; }
   .app.owner > .scroll > section { max-width: 760px; margin: 0 auto; }
   .tabs button:hover span { background: var(--variant); } .tabs button.on:hover span { background: var(--secondary-c); }
-  .cartInline { display: none; }
-  .sideLines { display: flex; flex: 1; min-height: 0; overflow-y: auto; align-content: flex-start; padding-right: 4px; }
-  .sideEmpty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; flex: 1; padding: 32px 16px; text-align: center; }
-  .sideEmpty .badge { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 50%; background: var(--primary-c); color: var(--on-primary-c); }
-  .sideEmpty .badge svg { width: 32px; height: 32px; }
-  .app.counter .side .cartline { background: var(--surface); }
 
 }
 @media (min-width: 1000px) and (max-width: 1100px) { .app.counter { grid-template-columns: minmax(0, 1fr) 360px; } }
@@ -445,3 +411,86 @@ input, select { font-size: 16px; } /* stops iOS zooming into fields */
 /* the customer page keeps both buttons on the card: the stepper drops below the price when the card is narrow */
 .dish .price { flex-wrap: wrap; row-gap: 6px; } .dish .price .stepper { margin-left: auto; }
 .voicelang { align-self: center; width: auto; flex: none; }
+
+/* ---- ordering: the menu stays where it is; the order has its own place ---- */
+.findbox { min-height: 48px; flex: none; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(136px, 1fr)); gap: 12px; flex: none; }
+.dish { cursor: default; }
+.dish:active { transform: none; }
+.tile-add { display: flex; flex: 1; flex-direction: column; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.tile-add:active:not(:disabled) .art { transform: scale(.94); }
+.tile-add .art { transition: transform .1s; }
+.tile-add:disabled { cursor: default; }
+.tile-add .name { padding: 4px 12px 0; }
+.dish .tile-add .price { display: block; margin-top: 0; padding: 0 12px; font-weight: 500; font-size: 14px; color: var(--muted); }
+.tile-foot { display: flex; height: 52px; padding: 6px 8px 8px; }
+.tile-foot > * { flex: 1; }
+.tile-foot .stepper { justify-content: space-between; background: var(--primary); color: var(--on-primary); }
+.tile-foot .stepper .iconbtn { color: var(--on-primary); height: 38px; }
+.tile-plus { display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; background: none; font-weight: 600; font-size: 14px; cursor: pointer; }
+.tile-plus svg { width: 18px; height: 18px; }
+.tile-plus:disabled { opacity: .4; cursor: default; }
+.dish.out .art { filter: grayscale(1); opacity: .45; }
+
+.slip { list-style: none; margin: 0; padding: 0; }
+.slip li { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px dashed var(--line); }
+.slip li:last-child { border-bottom: 0; }
+.slip li.fresh { animation: inked 1.6s ease-out; }
+@keyframes inked { from { background: var(--primary-c); } to { background: transparent; } }
+.slip .stepper .iconbtn { width: 34px; height: 36px; }
+.slip .stepper b { min-width: 34px; }
+.slip .label { line-height: 20px; }
+.slip .drop { width: 32px; margin-right: -6px; }
+.slipEmpty { display: flex; flex-direction: column; justify-content: center; gap: 4px; height: 100%; min-height: 64px; padding: 8px 0; text-align: center; }
+
+.app.counter .menuCol { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.orderPanel { display: flex; flex: none; flex-direction: column; gap: 8px; padding: 10px 16px 8px; border-top: 1px solid var(--line); border-radius: 24px 24px 0 0; background: var(--container); box-shadow: 0 -8px 24px #012b7214; }
+.orderHead { display: flex; align-items: center; gap: 8px; min-height: 40px; }
+.orderHead .tableNo { width: 108px; min-height: 40px; }
+.orderHead .btn.sm { min-height: 40px; }
+.orderLines { overflow-y: auto; min-height: 0; }
+.app.counter .orderLines { height: clamp(64px, 24dvh, 240px); flex: none; }
+.readyRow { display: flex; align-items: center; gap: 8px; min-width: 0; flex: none; }
+.readyRow .hscroll { flex: 1; min-width: 0; padding: 0; }
+.totalRow { display: flex; align-items: baseline; gap: 12px; flex: none; padding-top: 8px; border-top: 2px solid var(--fg); }
+.voiceRow { display: flex; align-items: center; gap: 8px; flex: none; }
+.voiceRow .voicestate { text-align: left; font-size: 14px; }
+.orderPanel .mic { width: 64px; height: 64px; margin: 6px; }
+.orderPanel .dock { padding: 0; }
+.page > footer.orderTray { padding-top: 10px; border-top: 1px solid var(--line); background: var(--container); }
+.orderTray .orderLines { max-height: 24dvh; }
+
+@media (max-height: 640px) { .app.counter .orderLines { height: 64px; } .orderPanel .mic { width: 52px; height: 52px; margin: 2px; } }
+
+@media (min-width: 1000px) {
+  .app.counter { max-width: 1440px; display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: auto auto minmax(0, 1fr); column-gap: 24px; }
+  .app.counter > #top, .app.counter > #banners { grid-column: 1 / -1; }
+  .app.counter .menuCol { grid-column: 1; grid-row: 3; }
+  .app.counter .scroll { padding: 8px 4px 24px 24px; }
+  .app.counter .orderPanel { grid-column: 2; grid-row: 3; min-height: 0; margin: 0 24px 24px 0; padding: 20px; gap: 12px; border: 1px solid var(--line); border-radius: 24px; box-shadow: none; }
+  .app.counter .orderLines { height: auto; flex: 1; }
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(164px, 1fr)); gap: 14px; }
+}
+.orderLines { overflow-x: hidden; }
+/* narrower than a laptop: the menu gets most of the screen, the order panel only what it needs */
+@media (max-width: 999.98px) {
+  .tiles { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+  .tile-add .art { height: 72px; object-fit: contain; }
+  .tile-add .name { font-size: 13px; line-height: 18px; padding: 2px 8px 0; }
+  .dish .tile-add .price { padding: 0 8px; font-size: 12px; }
+  .tile-foot { height: 46px; padding: 5px 6px 6px; }
+  .tile-foot .stepper .iconbtn { width: 30px; height: 33px; }
+  .tile-foot .stepper b { min-width: 0; font-size: 13px; }
+  .findbox { min-height: 40px; }
+  .orderPanel { gap: 4px; padding: 6px 12px 4px; border-radius: 18px 18px 0 0; }
+  .app.counter .orderLines { height: auto; min-height: 44px; max-height: 20dvh; }
+  .app.counter .slipEmpty { min-height: 44px; padding: 0; }
+  .orderPanel .slip li { padding: 4px 0; }
+  .orderPanel .orderHead { min-height: 32px; } .orderPanel .orderHead .title { font-size: 16px; }
+  .orderPanel .orderHead .btn.sm { min-height: 32px; } .orderPanel .orderHead .tableNo { min-height: 32px; }
+  .totalRow { padding-top: 4px; } .totalRow .display { font-size: 24px; line-height: 30px; }
+  .voiceRow select.compact { min-height: 32px; }
+  .orderPanel .mic { width: 56px; height: 56px; margin: 2px; }
+  .orderPanel .btn { min-height: 48px; }
+  .readyRow .chip { min-height: 28px; }
+}

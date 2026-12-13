@@ -1,10 +1,9 @@
 # Running demoshop.golla.in from the laptop
 
-The app and its own Postgres run in Docker on the laptop, reached through the Cloudflare tunnel `shop-laptop`. Keys and the
-starting data are copied from Arena 21 into `deploy/arena21/` (git-ignored). Arena 21 is only read.
+The development copy: the app and its own Postgres run in Docker on the laptop, reached through the Cloudflare tunnel
+`shop-laptop`. Keys are in `deploy/local/env` and data in `deploy/local/data/` (both git-ignored).
 
 ```
-./deploy/laptop.sh pull            # copy Arena 21's data/ and .env here
 ./deploy/laptop.sh up              # build and start the app and database on http://localhost:3100
 ./deploy/laptop.sh status | logs | down | backup
 ./deploy/laptop.sh tunnel-create   # once: the laptop's own tunnel
@@ -13,7 +12,7 @@ starting data are copied from Arena 21 into `deploy/arena21/` (git-ignored). Are
 
 To update the site after changing code: `./deploy/laptop.sh up`.
 
-- The copied data is imported into Postgres only while the database is empty.
+- JSON files in `deploy/local/data/` are imported into Postgres only while the database is empty.
 - The laptop must be awake, online and logged in (the tunnel is a user service).
 - WhatsApp and the phone agent still call the address set in the Twilio and Sarvam consoles (shop.golla.in).
 

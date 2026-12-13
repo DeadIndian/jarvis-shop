@@ -1,5 +1,5 @@
 # The laptop deployment (demoshop.golla.in): the app on port 3100 and its own Postgres. Settings and keys come from
-# deploy/arena21/ (git-ignored): env and data/ are copied from Arena 21 by ./laptop.sh pull, db.env is made by ./laptop.sh up.
+# deploy/local/ (git-ignored): env holds the keys, data/ the signing key and files, db.env is made by ./laptop.sh up.
 name: chitragupta-laptop
 services:
   app:
@@ -8,8 +8,8 @@ services:
     image: chitragupta:laptop
     container_name: chitragupta-laptop
     env_file:
-      - arena21/env                 # Arena 21's .env: keys and shop codes
-      - arena21/db.env              # DATABASE_URL
+      - local/env                 # keys and shop codes
+      - local/db.env              # DATABASE_URL
     environment:
       PORT: "3100"
       DATA_DIR: /app/data
@@ -19,7 +19,7 @@ services:
     ports:
       - "127.0.0.1:3100:3100"       # only the tunnel (and you) can reach it
     volumes:
-      - ./arena21/data:/app/data:z  # :z lets SELinux (Fedora) allow the container to write here
+      - ./local/data:/app/data:z  # :z lets SELinux (Fedora) allow the container to write here
     depends_on:
       db:
         condition: service_healthy
@@ -30,7 +30,7 @@ services:
     image: postgres:17-alpine
     container_name: chitragupta-laptop-db
     env_file:
-      - arena21/db.env              # POSTGRES_PASSWORD
+      - local/db.env              # POSTGRES_PASSWORD
     environment:
       POSTGRES_USER: chitragupta
       POSTGRES_DB: chitragupta

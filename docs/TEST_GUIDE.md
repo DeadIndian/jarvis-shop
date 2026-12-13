@@ -53,7 +53,7 @@ The code also supports real UPI QR with confirmation from the bank's credit-aler
 | The app | **https://shop.golla.in**, served from your laptop right now. The laptop must be on and online |
 | Chrome (desktop) and, ideally, your phone | The microphone only works on HTTPS (it is) and needs you to click **Allow** |
 | Test shop | code **`ZQ8N3B`**, owner PIN **`123456`** (a kirana store). It has **no sample orders**: the Owner numbers start at zero and fill up as you place and finish orders |
-| Invite key (only to create a new shop) | `grep ^SIGNUP_KEY= deploy/arena21/env` in the repo folder |
+| Invite key (only to create a new shop) | `grep ^SIGNUP_KEY= deploy/local/env` in the repo folder |
 | A second device or a second browser window | for the "two screens at once" steps |
 
 **0.1** In a terminal: `cd ~/Projects/Hackathons/jarvis-shop && ./deploy/laptop.sh status`
@@ -225,7 +225,7 @@ Press **Done**. **Expect:** "Done. Next task coming." The other dish goes to **S
 The Sarvam voice agent calls three server tools. You can drive the same tools by hand. In a terminal, in the repo folder:
 
 ```bash
-VK=$(grep ^VOICE_KEY= deploy/arena21/env | cut -d= -f2-)
+VK=$(grep ^VOICE_KEY= deploy/local/env | cut -d= -f2-)
 curl -s "https://shop.golla.in/phone/menu?shop=ZQ8N3B" -H "Authorization: Bearer $VK"
 curl -s -X POST https://shop.golla.in/phone/check -H "Authorization: Bearer $VK" -H 'Content-Type: application/json' \
   -d '{"shop":"ZQ8N3B","order_text":"two kilo rice and one milk"}'
@@ -263,7 +263,7 @@ Limits: sandbox users must rejoin every 3 days; open chats reset when the server
 `/admin` needs an admin key, and this server has none set, so it says "admin key required". To test:
 
 ```bash
-echo 'ADMIN_KEY=choose-a-long-secret' >> deploy/arena21/env
+echo 'ADMIN_KEY=choose-a-long-secret' >> deploy/local/env
 docker compose -f deploy/compose.yml up -d --force-recreate
 ```
 Open https://shop.golla.in/admin, enter the key, press **Load**. **Expect:** "N shops, M loaded in memory" and a table: shop, type, orders today, sales today, voice calls today, total orders.

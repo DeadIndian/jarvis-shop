@@ -124,6 +124,12 @@ const draftView = (d) => ({ cart: d.cart, rev: d.rev, ...pricedView(d.cart) });
 const spoken = async (msg, lang, stream) => (!msg ? { audio: null } : stream ? { audio: null, audioUrl: speechUrl(msg, lang) } : { audio: await speak(msg, lang) });
 // what the counter shows for an order just sent: the pickup code, or in a pay-first shop the payment QR
 const counterPlaced = async (o) => (o.status === "awaiting_payment" ? { order: view(o), qr: await createQr(o), payUrl: isRazorpay() ? payUrl(o) : undefined, estimate: estimateCart(o.lines) } : { order: view(o), pin: o.pin });
+// Staff agents answer like the customer's: in the language spoken, kept through short words ("ok", "done"). `usual` is used
+// until they have spoken; typed text keeps the screen's language.
+function staffLang(key, heard, text, usual) {
+  const kept = (cur().staffLang ||= new Map()), lang = heard ? answerIn(heard, text, kept.get(key) || usual) : replyLang(usual);
+  kept.set(key, lang); return lang;
+}
 async function liveTurn(res, d, b, place, details = counterPlaced) {
   const t = {}; let text = String(b.text || "").slice(0, 300), lang = answerIn(b.lang, "", b.lang, b.picked);
   if (b.audio) {
@@ -252,9 +258,10 @@ async function app(req, res, url, role, who) {
     if (req.method === "POST" && url.pathname === "/api/kitchen/agent") {
       const b = JSON.parse((await body(req)).toString()); let text = String(b.text || "").slice(0, 300);
       const me = chefsView().find((c) => c.id === b.chef), chefId = me?.id || "";
-      if (b.audio) { try { text = (await listen(b.audio)).text; } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? "" : e.message }); } }
+      let heard = null;
+      if (b.audio) { try { const s = await listen(b.audio); text = s.text; heard = s.lang; } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? "" : e.message }); } }
       if (!text) return json(res, 200, { heard: "", reply: "" });
-      const lang = me?.lang || KITCHEN_LANG; let r = null;
+      const lang = staffLang("kitchen:" + (who?.id || "") + ":" + chefId, heard, text, me?.lang || KITCHEN_LANG); let r = null;
       if (agentEnabled()) try { r = await kitchenAgent(text, { lang, chefId, pass: (to) => passTask(chefId, to) }); } catch (e) { console.warn(`kitchen agent unavailable (${e.message})`); }
       if (!r) {                                                                    // no model: the plain phrases still work
         const k = parseKitchen(text), results = [];
@@ -294,15 +301,16 @@ async function app(req, res, url, role, who) {
     }
     if (req.method === "POST" && url.pathname === "/api/copilot") {
       const { audio, text: typed, lang: sel } = JSON.parse((await body(req)).toString()); const t = {};
-      let q = typed || "", lang = OL.includes(sel) ? sel : "en-IN";
-      if (audio) { const s0 = Date.now(); let r = { text: "", lang: null }; try { r = await listen(audio); } catch (e) { if (!e.invalidAudio) throw e; } q = r.text; if (OL.includes(r.lang)) lang = r.lang; t.stt = Date.now() - s0; }   // answer in the language the owner spoke
+      let q = typed || "", lang = OL.includes(sel) ? sel : "en-IN", heardIn = null;
+      if (audio) { const s0 = Date.now(); let r = { text: "", lang: null }; try { r = await listen(audio); } catch (e) { if (!e.invalidAudio) throw e; } q = r.text; heardIn = r.lang; if (OL.includes(r.lang)) lang = r.lang; t.stt = Date.now() - s0; }   // answer in the language the owner spoke
       if (q.trim() && agentEnabled()) try {
-        const s1 = Date.now(), r = await ownerAgent(q.slice(0, 300), { lang, who: who?.id || "owner", facts: facts(), may: { edit: !who || has(who.role, "menu:edit") } }); t.llm = Date.now() - s1;
-        if (r.ignored) return json(res, 200, { heard: "", answer: "", lang, source: "agent", audio: null, timings: t });
+        const spoken = staffLang("owner:" + (who?.id || ""), heardIn, q, OL.includes(sel) ? sel : "en-IN");
+        const s1 = Date.now(), r = await ownerAgent(q.slice(0, 300), { lang: spoken, who: who?.id || "owner", facts: facts(), may: { edit: !who || has(who.role, "menu:edit") } }); t.llm = Date.now() - s1;
+        if (r.ignored) return json(res, 200, { heard: "", answer: "", lang: spoken, source: "agent", audio: null, timings: t });
         if (r.menu) emit("menu");
         if (r.changed) { dispatch(); emit("update"); if (who) audit(who.shop, who, "menu.changed", q.slice(0, 80)); }
-        const s2 = Date.now(), a = await speak(r.reply, lang); t.tts = Date.now() - s2;
-        return json(res, 200, { heard: q, answer: r.reply, lang, source: "agent", audio: a, timings: t });
+        const s2 = Date.now(), a = await speak(r.reply, spoken); t.tts = Date.now() - s2;
+        return json(res, 200, { heard: q, answer: r.reply, lang: spoken, source: "agent", audio: a, timings: t });
       } catch (e) { console.warn(`owner agent unavailable (${e.message})`); }
       const f = facts(); const open = /should|suggest|advice|offer|why|idea|improve|चाहिए|सलाह|ऑफर|क्यों|ఆఫర్|ఎందుకు|సలహా|కొనాలి|చేయాలి/i.test(q) || q.trim().split(/\s+/).length > 7;   // open-ended: let the model reason, fixed rules only for plain fact questions
       let answer = q.trim() && !open ? answerRules(q, f, lang) : null, source = "rules";

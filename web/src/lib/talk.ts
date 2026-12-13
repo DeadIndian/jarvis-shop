@@ -17,12 +17,12 @@ export function useTalk(o: {
   const opt = useRef(o); opt.current = o;
   const [cart, setCart] = useState<CartItem[]>([]), shown = useRef<CartItem[]>([]), rev = useRef(0);
   const base = useRef<CartItem[]>([]), pending = useRef(new Map<string, { qty: number; note?: string; n: number }>()), greeted = useRef(false);   // base: the shop's cart; pending: taps on their way there
-  const [faint, setFaint] = useState(false), faintTimer = useRef(0), [phase, setPhase] = useState<State>("idle"), [speaking, setSpeaking] = useState(false), [tick, setTick] = useState(0);
+  const [faint, setFaint] = useState(false), faintTimer = useRef(0), [phase, setPhase] = useState<State>("idle"), [speaking, setSpeaking] = useState(false);
   const spoken = useRef(o.lang); useEffect(() => { spoken.current = o.lang; }, [o.lang]);       // the language of this conversation
   const over = useRef(false), sent = useRef(false), epoch = useRef(0);                          // over: the page is gone; sent: the order is, so trailing speech is ignored
   const turns = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0), taps = useRef<Promise<unknown>>(Promise.resolve());
   const hearing = useRef(false), heard = useRef(0), atStart = useRef(0), asking = useRef(0);    // heard: the read-back heard to the end
-  const missed = useRef(false), replays = useRef(0), cutShort = useRef(false), playing = useRef(0);
+  const missed = useRef(false);
 
   useEffect(() => watchSpeaking(setSpeaking), []);
   useEffect(() => { over.current = false; return () => { over.current = true; stopSpeaking(); }; }, []);
@@ -40,9 +40,8 @@ export function useTalk(o: {
   const context = () => ({ lang: spoken.current, picked: opt.current.picked, stream: canStream });
 
   async function play(r: Dict) {
-    const mine = ++playing.current; missed.current = false; cutShort.current = false; asking.current = r.ask || 0;
+    missed.current = false; asking.current = r.ask || 0;
     const whole = await say(r.audio, r.reply, spoken.current, r.audioUrl ? (opt.current.audioBase || "") + r.audioUrl : undefined);
-    if (mine === playing.current) cutShort.current = !whole;
     if (whole && r.ask) heard.current = r.ask;
   }
   const heardNow = () => (isSpeaking() && asking.current && speechLeft() < TAIL_S ? asking.current : heard.current);
@@ -63,17 +62,12 @@ export function useTalk(o: {
     adopt(r);
     if (r.placed) { sent.current = true; opt.current.onPlaced(r.placed, r); return false; }
     if (opt.current.closed) return false;
-    if (r.lost) { lost(); return true; }
-    if (!r.heard && !r.limited) { lost(); return true; }                        // only noise; say again what it cut off
+    if (!r.heard && !r.limited) return true;                                    // only noise, or talk that was not for us
     spoken.current = r.lang || spoken.current; opt.current.onReply?.(r, before);
-    replays.current = 0;
     if (hearing.current || waiting.current > 1) missed.current = true;          // never talk over the customer: this answer is dropped
     else play(r);
     return !r.limited;
   }
-  // Something cut the reply short and turned out not to be the customer: say it again (twice at most, in a noisy shop).
-  function lost() { if (cutShort.current && replays.current < 2 && !over.current) { replays.current++; cutShort.current = false; missed.current = true; setTick((n) => n + 1); } }
-
   // at the next quiet moment, say the answer the customer talked over
   const quiet = !speaking && phase === "listening";
   useEffect(() => {
@@ -90,7 +84,7 @@ export function useTalk(o: {
     }, QUIET_MS);
     return () => clearTimeout(id);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [quiet, tick]);
+  }, [quiet]);
 
   /** A tap: shown at once, then sent. Taps go one after another, so the last one wins. Tapping is never read out. */
   function tap(id: string, qty: number, note?: string) {
@@ -109,7 +103,7 @@ export function useTalk(o: {
     /** The next customer. */
     reset: () => { epoch.current++; rev.current = 0; heard.current = asking.current = atStart.current = 0; missed.current = greeted.current = false; base.current = []; pending.current.clear(); show([]); },
     mic: {
-      onAudio: (audio: string, talkedOver?: boolean) => turn({ audio, over: !!talkedOver }), onLost: lost,
+      onAudio: (audio: string) => turn({ audio }),
       onFaint: () => { setFaint(true); clearTimeout(faintTimer.current); faintTimer.current = window.setTimeout(() => setFaint(false), 3000); },
       // what they had heard is taken when they START to speak: a "yes" said before the read-back never confirms it
       onPhase: (p: State) => { const h = p === "hearing"; if (h && !hearing.current) atStart.current = heardNow(); hearing.current = h; setPhase(p); },

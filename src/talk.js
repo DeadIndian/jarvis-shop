@@ -45,12 +45,12 @@ export function tap(d, { id, qty, note, clear }) {
 // ---- What the customer means is judged by the model (turn.answer). Only the plainest answers ("yes", "no", "wait") are recognised
 // here first: they are instant that way, and an order can still be confirmed when the model cannot be reached.
 const set = (s) => new Set(s.split(" "));
-const YES = set("yes yeah yep yup ya ok okay sure fine alright confirm confirmed correct right perfect proceed haan han ha ji theek thik sahi avunu sare हाँ हां जी ठीक सही ओके అవును ఔను సరే ఓకే"), NO = set("no nope nah nahi nahin नहीं नही కాదు వద్దు లేదు kaadu vaddu ledu");
+const YES = set("keep yes yeah yep yup ya ok okay sure fine alright confirm confirmed correct right perfect proceed haan han ha ji theek thik sahi avunu sare हाँ हां जी ठीक सही ओके అవును ఔను సరే ఓకే"), NO = set("no nope nah nahi nahin नहीं नही కాదు వద్దు లేదు kaadu vaddu ledu");
 const POLITE = set("it is its it's it’s its that that's that’s thats s the order this my please place send do go ahead now thank you thanks and all good great sir madam i to kitchen looks sounds just put book make give done will be है garu గారు");
 const MORE = set("nothing else more enough anything none"), HOLD = set("wait stop hold on one a minute second moment just sorry please hey"), PAUSE = set("wait stop hold minute second moment");
 const wordsOf = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}'’\s]/gu, " ").split(/\s+/).filter(Boolean);
 const only = (words, ...sets) => words.length > 0 && words.length <= 10 && words.every((w) => sets.some((s) => s.has(w)));
-export const isYes = (text) => { const w = wordsOf(text); return !/\?|^\s*(is|do you|can you)\b/i.test(text) && only(w, YES, POLITE) && (w.some((x) => YES.has(x)) || /\b(go ahead|place (it|the order|my order|order)|send it|do it)\b/.test(w.join(" "))); };
+export const isYes = (text) => { const w = wordsOf(text); return !/\?|^\s*(is|do you|can you)\b/i.test(text) && only(w, YES, POLITE) && (w.some((x) => YES.has(x)) || /\b(go ahead|place (it|the order|my order|order)|send it|keep it|keep (the|my|this) order|do it)\b/.test(w.join(" "))); };
 const isNo = (text) => { const w = wordsOf(text); return only(w, NO, MORE, POLITE, HOLD) && w.some((x) => NO.has(x) || x === "nothing" || x === "none"); };
 const isHold = (text) => { const w = wordsOf(text); return only(w, HOLD) && w.some((x) => PAUSE.has(x)); };
 // What the app itself says around now, in English (speech comes back translated), to tell its own voice in the mic from a customer
@@ -107,7 +107,9 @@ async function decide(d, text, { lang, heard = 0, missed = false }) {
     };
     try {
       return await agentTurn(d, text, { P, lang, missed, save, send, ignore: () => ({ reply: "", action: "ignored", ask: 0 }), answer: (reply) => { if (reply.includes("?")) d.asked = 0; return answer(d, reply); },     // a new question: "yes" now answers that one
-        readBack: (extra) => (d.cart.length ? answer(d, join(extra, recapOf(P, d)), { ask: true }) : answer(d, join(extra, P.empty))) });
+        // they have heard this very list: only the total and the question again, unless they ask to hear it
+        readBack: (extra) => (!d.cart.length ? answer(d, join(extra, P.empty)) : asked && heard === d.rev && !/\?|\b(again|repeat|what|which|list|read|tell)\b/i.test(text)
+          ? answer(d, join(extra, P.total(priceCart(d.cart).total), P.ask), { ask: true }) : answer(d, join(extra, recapOf(P, d)), { ask: true })) });
     } catch (e) { console.warn(`agent unavailable (${e.message}); using the parser`); }
     if (placedOrder(d)) return { reply: "", action: "place", ask: 0 };
   }

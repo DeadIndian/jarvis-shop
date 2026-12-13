@@ -57,4 +57,4 @@ export function Slip({ items, cart, fresh = [], onStep, onRemove, onNote }: { it
 }
 
 export const voiceStatus = (speaking: boolean, phase: string, faint: boolean, idle: string) =>
-  speaking ? "Speaking. Talk to interrupt." : phase === "hearing" ? "I hear you" : phase === "processing" ? "One moment" : faint ? "Too faint. Come closer to the mic." : phase === "listening" ? "Listening" : idle;
+  speaking ? "Speaking. Tap the mic to skip." : phase === "hearing" ? "I hear you" : phase === "processing" ? "One moment" : faint ? "Too faint. Come closer to the mic." : phase === "listening" ? "Listening" : idle;

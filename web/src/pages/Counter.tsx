@@ -57,7 +57,7 @@ function CounterBody() {
   const loadReady = useCallback(async () => { try { const k = await get("/api/kitchen"); setQueue(k.queue || null); setReady(k.orders.filter((o: Order) => o.status === "ready")); } catch { /* keep the last list */ } }, []);
   useEffect(() => { loadCfg(); loadReady(); }, [loadCfg, loadReady]);
   useTour("counter", [
-    { title: "Take an order", body: "Tap the mic once and talk, like “two dosas and a coffee”. It answers and keeps listening, and you can talk over it. Tap to stop.", sel: "#mic" },
+    { title: "Take an order", body: "Tap the mic once and talk, like “two dosas and a coffee”. It answers, then listens again. Speak after it finishes; tap to stop.", sel: "#mic" },
     { sel: ".dish", title: "Or just tap", body: "Tap a picture to add it. Use − and + on the same tile to change how many." },
     { sel: "#total", title: "Check the bill", body: "The order and its total stay here while you pick." },
     { sel: "#checkout", title: "Checkout", body: "Collect payment. The order then goes straight to the kitchen." },

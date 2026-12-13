@@ -52,7 +52,7 @@ The code also supports real UPI QR with confirmation from the bank's credit-aler
 |---|---|
 | The app | **https://shop.golla.in** (production, on Arena 21) |
 | Chrome (desktop) and, ideally, your phone | The microphone only works on HTTPS (it is) and needs you to click **Allow** |
-| Test shop | code **`ZQ8N3B`**, owner PIN **`123456`** (a kirana store). It has **no sample orders**: the Owner numbers start at zero and fill up as you place and finish orders |
+| Demo shop | **Annapurna Tiffins**, code **`GW2B2J`**, owner PIN **`123456`** (a tiffin point, customers pay when ordering). It starts with two weeks of sample orders |
 | Invite key (only to create a new shop) | `grep ^SIGNUP_KEY= deploy/local/env` in the repo folder |
 | A second device or a second browser window | for the "two screens at once" steps |
 
@@ -72,14 +72,14 @@ If not, check the `chitragupta` service on Arena 21.
 **1.1 Tour.** Press **Show me how to sign in**. **Expect:** a dimmed screen with a card ("1 of 2"), **Next**, **Skip tour**. Press Next, then Got it.
 Press it again and press **Skip tour** (or Esc, or tap outside). **Expect:** it closes each time.
 
-**1.2 Join as Counter.** (The demo card in 0.2 is the shortcut; this is the full path.) **Get started** > **Join a shop**; the **Use test shop** button fills in the code for you, or type it. Type `ZQ8N3B` in lowercase. **Expect:** the box shows capitals and wide spacing.
+**1.2 Join as Counter.** (The demo card in 0.2 is the shortcut; this is the full path.) **Get started** > **Join a shop**; the **Use demo shop** button fills in the code for you, or type it. Type `GW2B2J` in lowercase. **Expect:** the box shows capitals and wide spacing.
 Press **Join** before choosing a role. **Expect:** Join stays disabled. Choose **Counter**, press **Join**.
-**Expect:** the Counter opens, the top left says **Test Shop**, a grid of picture cards for Rice, Atta, Sugar, Dal and so on.
+**Expect:** the Counter opens, the top left says **Annapurna Tiffins**, a grid of picture cards for Idli, Medu Vada, Masala Dosa, Filter Coffee and so on.
 
 **1.3 Wrong code.** Press the swap icon (top right) > **Start screen**. You land on the role picker. Press **Leave this shop**, then **Get started** > **Join a shop**,
 enter `AAAAAA`, choose Counter, **Join**. **Expect:** a red banner such as "unknown shop"; you are not signed in.
 
-**1.4 Join as Owner, with the PIN pad.** Enter `ZQ8N3B`, choose **Owner**. **Expect:** a dotted PIN pad appears. Tap digits with the mouse, then try your keyboard,
+**1.4 Join as Owner, with the PIN pad.** Enter `GW2B2J`, choose **Owner**. **Expect:** a dotted PIN pad appears. Tap digits with the mouse, then try your keyboard,
 and Backspace. Enter `123456`, **Join**. **Expect:** the Owner screen opens.
 > Do not guess wrong PINs repeatedly: 5 wrong tries lock that shop for 5 minutes.
 
@@ -94,10 +94,10 @@ The same menu has **Take the tour**, **Change server** (leave it alone) and **St
 
 ## 2. Set up the team (Owner > Team)
 
-The test shop is a kirana, so staff are called **Pickers** and the station is **Packing**.
+The demo shop is a tiffin point, so staff are called **Chefs** and the station is **Kitchen**.
 
-**2.1** Open **Owner > Team**. **Expect:** "Packing team", **Add picker**. If there are none: "No pickers yet".
-**2.2** **Add picker**: name `Ravi`, language **English**, **Save**. Add `Lakshmi` with **తెలుగు**. **Expect:** two rows, each with an on-shift switch.
+**2.1** Open **Owner > Team**. **Expect:** "Kitchen team", **Add chef**. If there are none: "No chefs yet".
+**2.2** **Add chef**: name `Ravi`, language **English**, **Save**. Add `Lakshmi` with **తెలుగు**. **Expect:** two rows, each with an on-shift switch.
 **2.3** Turn **both** on shift. **Expect:** the switches turn blue, the rows show the language.
 **2.4** Tap **Ravi** to edit, rename to `Ravi K`, Save. Tap **Lakshmi**, press **Remove**, then add her back. **Expect:** list updates each time.
 
@@ -226,11 +226,11 @@ The Sarvam voice agent calls three server tools. You can drive the same tools by
 
 ```bash
 VK=$(grep ^VOICE_KEY= deploy/local/env | cut -d= -f2-)
-curl -s "https://shop.golla.in/phone/menu?shop=ZQ8N3B" -H "Authorization: Bearer $VK"
+curl -s "https://shop.golla.in/phone/menu?shop=GW2B2J" -H "Authorization: Bearer $VK"
 curl -s -X POST https://shop.golla.in/phone/check -H "Authorization: Bearer $VK" -H 'Content-Type: application/json' \
-  -d '{"shop":"ZQ8N3B","order_text":"two kilo rice and one milk"}'
+  -d '{"shop":"GW2B2J","order_text":"two masala dosa and one chai"}'
 curl -s -X POST https://shop.golla.in/phone/book -H "Authorization: Bearer $VK" -H 'Content-Type: application/json' \
-  -d '{"shop":"ZQ8N3B","order_text":"two kilo rice and one milk","pickup_in_minutes":15,"caller":"+919999999999","call_id":"test-1"}'
+  -d '{"shop":"GW2B2J","order_text":"two masala dosa and one chai","pickup_in_minutes":15,"caller":"+919999999999","call_id":"test-1"}'
 ```
 **Expect:** the first lists the menu, the second returns items and a total, the third returns an order number and a pickup time (and a pickup code).
 Run the third again with the same `call_id`: **Expect:** the same order (it will not duplicate).
@@ -249,11 +249,10 @@ Needs your Twilio sandbox. (Twilio Console > Messaging > Try it out > WhatsApp s
 **11.1 Check the webhook.** In the sandbox settings, **When a message comes in** must be `https://shop.golla.in/wa/webhook`, method **POST**.
 **11.2 Join the sandbox.** From WhatsApp send `join <your-sandbox-word>` to **+1 415 523 8886**. **Expect:** Twilio's "connected" reply.
 **11.3** Send `hi`. **Expect:** a welcome and a question: **Voice** or **Text** replies (buttons).
-**11.4 Text.** Choose Text, then send `two kilo rice and one kilo sugar`. **Expect:** a cart summary with **That's all / Clear / Menu** buttons.
-Send `remove the sugar`, then `menu`. **Expect:** the cart updates; `menu` lists items and prices.
-**11.5 Finish.** Tap **That's all**. The shop (`WA_SHOP` = `ZQ8N3B`) is a kirana, so **Expect:** an order number, pickup code, and it appears on the Kitchen/Packing screen. When a picker marks it ready, **Expect:** a WhatsApp message "ready".
-**11.6 Voice.** Send `voice` to switch replies to audio, then record a **voice note** ("one packet milk"). **Expect:** it is understood and the reply comes back as a voice message.
-**11.7 Pay-first shop link.** If you point `WA_SHOP` at a pay-first shop, the finish step sends a payment link (open it: a simulated checkout; press pay). Skip unless you want to.
+**11.4 Text.** Choose Text, then send `two masala dosa and one filter coffee`. **Expect:** a cart summary with **That's all / Clear / Menu** buttons.
+Send `remove the coffee`, then `menu`. **Expect:** the cart updates; `menu` lists items and prices.
+**11.5 Finish.** Tap **That's all**. The shop (`WA_SHOP` = `GW2B2J`) takes payment first, so **Expect:** a payment QR and link (simulated checkout; press pay). Then the order appears on the Kitchen screen. When a chef marks it ready, **Expect:** a WhatsApp message "ready".
+**11.6 Voice.** Send `voice` to switch replies to audio, then record a **voice note** ("one plate idli"). **Expect:** it is understood and the reply comes back as a voice message.
 Limits: sandbox users must rejoin every 3 days; open chats reset when the server restarts.
 
 ---

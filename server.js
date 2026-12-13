@@ -587,7 +587,7 @@ async function gateway(req, res) {
 }
 await ready();                                            // connect to the database and read the shops before anything uses them
 // first start with DEMO_SHOP on: create the test shop and give it sample orders
-if (demoOn()) { const shop = await ensureDemoShop(); if (shop) saveState(shop.id, sampleState(shop.profile)); console.log(`Test shop ready: code ${DEMO.code}, owner PIN ${DEMO.pin}`); }
+if (demoOn()) { const shop = await ensureDemoShop(); if (shop) saveState(shop.id, sampleState(shop.profile)); console.log(`Demo shop ready: code ${DEMO.code}, owner PIN ${DEMO.pin}`); }
 const server = http.createServer(gateway);
 server.listen(process.env.PORT || 3000, "0.0.0.0", () => console.log(`Chitragupta for Shops on :${process.env.PORT || 3000}  mode=${isMulti() ? "multi-shop" : "single-shop"}  sarvam=${sarvamEnabled()}  parser=${parserName()}  whatsapp=${whatsappEnabled()}`));
 if (isEmail()) startMailWatcher((m) => console.log(`[bank mail] ${m}`));   // real payments: watch the mailbox for the bank's credit alerts

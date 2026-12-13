@@ -1,5 +1,5 @@
 // Two weeks of realistic sample orders for a shop type, so the Owner screens have something to show. Deterministic.
-// Used by scripts/seed-demo.mjs and by the test shop (DEMO_SHOP).
+// Used by the demo shop (DEMO_SHOP).
 import { readFileSync } from "node:fs";
 
 export function sampleState(shop = "canteen") {

@@ -204,7 +204,7 @@ function Join({ mode, back }: { mode: Mode; back: () => void }) {
   useGuide("join", [
     { sel: "#code", title: "Enter the shop code", body: "The owner finds it in Owner → Shop. It's 6 letters and numbers." },
     { sel: "#rolecards", title: "Pick this device's job", body: "<b>Counter</b> and <b>Kitchen</b> need only the code. <b>Owner</b> also asks for the owner PIN." },
-    { sel: "#usedemo", title: "Just looking around?", body: "Tap here to fill in the test shop, then choose Counter to try it." },
+    { sel: "#usedemo", title: "Just looking around?", body: "Tap here to fill in Annapurna Tiffins, then choose Counter to try it." },
   ]);
   async function submit() {
     setErr(""); setBusy(true);
@@ -219,9 +219,9 @@ function Join({ mode, back }: { mode: Mode; back: () => void }) {
       <label className="field"><span>Shop code</span><input id="code" maxLength={8} autoComplete="off" autoCapitalize="characters" style={{ textTransform: "uppercase", letterSpacing: 4 }} value={code} onChange={(e) => setCode(e.target.value)} /></label>
       {mode.demo && (
         <div className="demo-shop card">
-          <div className="small muted">Test shop (to try it out)</div>
+          <div className="small muted">Demo shop: Annapurna Tiffins</div>
           <div>Code <b style={{ letterSpacing: 3 }}>{mode.demo.code}</b> · Owner PIN <b style={{ letterSpacing: 3 }}>{mode.demo.pin}</b></div>
-          <button type="button" className="btn secondary" id="usedemo" style={{ marginTop: 8 }} onClick={() => setCode(mode.demo!.code)}>Use test shop</button>
+          <button type="button" className="btn secondary" id="usedemo" style={{ marginTop: 8 }} onClick={() => setCode(mode.demo!.code)}>Use demo shop</button>
         </div>
       )}
       <p className="small muted">This device is the</p>

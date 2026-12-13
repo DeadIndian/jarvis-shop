@@ -1,0 +1,39 @@
+// Order pipeline: the checks on model output, cart changes, the offline rules and the backup model. No network.
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+process.env.DATA_DIR = mkdtempSync(tmpdir() + "/agent-"); process.env.SHOP = "kirana"; process.env.TENANCY = "single";
+
+const P = await import("../src/parser.js"), { guard } = await import("../src/agent/guard.js"), { rulesParse } = await import("../src/agent/rules.js"), { say } = await import("../src/phrases.js");
+const model = (ops, extra = {}) => JSON.stringify({ ops: ops.map(([action, item, qty, rupees = 0]) => ({ action, item, qty, rupees, note: "" })), clear: false, checkout: false, not_sold: [], price_asked: [], ...extra });
+const run = (cart, raw) => { const turn = guard(raw), result = P.applyTurn(cart, turn); return { turn, ...result, said: P.notices(say("en-IN"), turn, result) }; };
+const two = [{ id: "rice", qty: 2 }, { id: "sugar", qty: 3 }];
+
+assert.deepEqual(run(two, model([["set", "rice", 3]])).cart[0], { id: "rice", qty: 3 }, "set replaces, it does not add");
+assert.deepEqual(run(two, model([["remove", "sugar", 0]])).cart, [{ id: "rice", qty: 2 }], "remove drops the whole line");
+assert.equal(run(two, model([["reduce", "sugar", 1]])).cart[1].qty, 2);
+assert.equal(run([], model([["add", "sugar", 0, 22]])).cart[0].qty, 0.5, "money amounts become quantities in code");
+{ const r = run(two, model([["add", "rice", 500]])); assert.equal(r.changed, false); assert.match(r.said, /at most 50 kilo Rice/); }
+{ const r = run([], model([["add", "rice", 1]], { not_sold: ["shampoo"] })); assert.match(r.said, /do not sell shampoo/); assert.equal(r.cart.length, 1); }
+{ const r = run([], model([], { price_asked: ["milk"] })); assert.match(r.said, /Milk is 28 rupees per packet/); assert.deepEqual(r.cart, []); }
+assert.deepEqual(guard(JSON.stringify({ ops: [{ action: "add", item: "soap", qty: 1, rupees: 0, note: "shampoo" }], not_sold: ["shampoo"] })).ops, [], "no stand-ins for things we do not sell");
+assert.match(run([], model([["remove", "rice", 0]])).said, /not in your order/);
+assert.deepEqual(run([], model([["add", "diamonds", 1], ["steal", "rice", 1], ["add", "rice", -2]])).cart, [], "invented items, actions and quantities are dropped");
+assert.throws(() => guard("sorry, I cannot help")); assert.throws(() => guard('{"items":{}}'));
+for (const l of ["hi-IN", "te-IN"]) for (const k of ["notSold", "price", "tooMuch", "notInCart"]) assert.equal(typeof say(l)[k], "function");
+
+// offline rules understand corrections too
+const offline = (text, cart) => P.applyTurn(cart, rulesParse(text, cart)).cart;
+assert.equal(offline("make it three kilo rice", [{ id: "rice", qty: 2 }])[0].qty, 3);
+assert.equal(offline("make it three", [{ id: "rice", qty: 2 }])[0].qty, 3);
+assert.deepEqual(offline("remove the sugar", two), [{ id: "rice", qty: 2 }]);
+assert.equal(offline("remove one kilo sugar", two)[1].qty, 2);
+
+// first model rate limited -> second model answers; both down -> rules
+const realFetch = globalThis.fetch, asked = []; process.env.PARSER = "groq";
+globalThis.fetch = async (url, o) => { const { model: m, messages } = JSON.parse(o.body); asked.push(m); assert.match(messages[1].content, /Cart: rice=2/); return m.endsWith("-20b") ? { ok: false, status: 429 } : { ok: true, json: async () => ({ choices: [{ message: { content: model([["set", "rice", 1]]) } }] }) }; };
+{ const t = await P.parse("rice should be one kilo", [{ id: "rice", qty: 2 }]); assert.equal(t.via, "openai/gpt-oss-120b"); assert.equal(asked.length, 2); assert.equal(t.ops[0].action, "set"); }
+globalThis.fetch = async () => ({ ok: false, status: 429 });
+assert.equal((await P.parse("two kilo rice")).via, "rules(fallback)");
+globalThis.fetch = realFetch;
+console.log("agent ok");

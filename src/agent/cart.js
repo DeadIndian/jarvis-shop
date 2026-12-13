@@ -1,0 +1,39 @@
+// Applies a checked turn to the cart. Plain code, no model: the same turn and cart always give the same result.
+import { menu, isOut } from "../orders.js";
+import { fmtQty } from "../units.js";
+
+const MAX = 50;                                            // more than this of one item is almost certainly a mishearing
+const r2 = (x) => Math.round(x * 100) / 100;
+const divisible = (item) => item.unit === "kg" || item.unit === "litre";
+
+export function applyTurn(cart, turn) {
+  const byId = new Map(menu.items.map((i) => [i.id, i]));
+  const lines = new Map((turn.clear ? [] : cart).map((c) => [c.id, { qty: c.qty, note: c.note }]));
+  const soldOut = [], tooMuch = [], notInCart = [];
+  let changed = turn.clear && cart.length > 0;
+  for (const op of turn.ops) {
+    const item = byId.get(op.id); if (!item) continue;
+    const have = lines.get(op.id);
+    if ((op.action === "reduce" || op.action === "remove") && !have) { notInCart.push(item.name); continue; }
+    if (op.action === "remove") { lines.delete(op.id); changed = true; continue; }
+    const amount = divisible(item) ? op.qty : Math.max(1, Math.round(op.qty));
+    const next = r2(op.action === "set" ? amount : op.action === "add" ? (have?.qty || 0) + amount : have.qty - amount);
+    if (next > (have?.qty || 0) && isOut(op.id)) { soldOut.push(item.name); continue; }
+    if (next > MAX) { tooMuch.push(`${fmtQty(MAX, item.unit, true)} ${item.name}`); continue; }
+    if (next > 0) lines.set(op.id, { qty: next, note: op.note || have?.note }); else lines.delete(op.id);
+    changed ||= next !== have?.qty || Boolean(op.note && op.note !== have?.note);
+  }
+  return { cart: [...lines].map(([id, c]) => ({ id, qty: c.qty, ...(c.note ? { note: c.note } : {}) })), changed, soldOut, tooMuch, notInCart };
+}
+
+/** Everything the customer must be told besides the new cart, in their language ("" when there is nothing). */
+export function notices(P, turn, result) {
+  const asked = turn.priceAsked.map((id) => menu.items.find((i) => i.id === id)).filter(Boolean);
+  return [
+    result.soldOut.length && P.soldout(result.soldOut.join(", ")),
+    turn.notSold.length && P.notSold(turn.notSold.join(", ")),
+    result.tooMuch.length && P.tooMuch(result.tooMuch.join(", ")),
+    result.notInCart.length && P.notInCart(result.notInCart.join(", ")),
+    ...asked.map((i) => (isOut(i.id) ? P.soldout(i.name) : P.price(i.name, i.price, i.unit || "piece"))),
+  ].filter(Boolean).join(" ");
+}

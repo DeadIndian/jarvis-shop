@@ -16,7 +16,7 @@ import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
 import { ask, llmProvider } from "./src/llm.js";
-import { parse, applyToCart, primary as parserName } from "./src/parser.js";
+import { parse, applyTurn, notices, primary as parserName } from "./src/parser.js";
 import { fmtClock } from "./src/telephony.js";
 import { recentSms, smsProvider } from "./src/sms.js";
 import { say, replyLang } from "./src/phrases.js";
@@ -74,20 +74,14 @@ async function app(req, res, url, role) {
       const P = say(lang);
       const reply = async (msg, extra = {}) => { const s = Date.now(); const a = await speak(msg, lang); t.tts = Date.now() - s; return json(res, 200, { heard: text, reply: msg, lang, cart, ...pricedView(cart), audio: a, timings: t, ...extra }); };
       if (!text && !payload_add) return reply(P.unknown);
-      const p = payload_add ? { items: { [payload_add.id]: payload_add.qty }, notes: {}, remove: {}, checkout: false, clear: false, via: "tap", ms: 0 } : await parse(text); t.parse = p.ms;
-      const blocked = Object.keys(p.items).filter((id) => isOut(id)); const blockedNames = blocked.map((id) => menu.items.find((i) => i.id === id).name); blocked.forEach((id) => delete p.items[id]);
-      const next = applyToCart(cart, p); const changed = Object.keys(p.items).length || Object.keys(p.remove).length;
+      const p = payload_add ? { ops: [{ action: "add", id: payload_add.id, qty: payload_add.qty, note: "" }], clear: false, checkout: false, notSold: [], priceAsked: [], via: "tap", ms: 0 } : await parse(text, cart); t.parse = p.ms;
       Object.assign(t, { via: p.via });
-      if (p.clear) return json(res, 200, { ...(await (async () => { const a = await speak(P.cleared, lang); return { heard: text, reply: P.cleared, lang, cart: [], lines: [], total: 0, action: "clear", audio: a, timings: t }; })()) });
-      const pv = pricedView(next);
-      if (p.checkout) {
-        if (!pv.lines.length) { cart.length = 0; return reply(P.empty); }
-        const msg = menu.payWhen === "after" ? P.sent(pv.total) : P.pay(pv.total); const s = Date.now(); const a = await speak(msg, lang); t.tts = Date.now() - s;
-        return json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action: "checkout", audio: a, timings: t });
-      }
-      if (!changed) return reply(blocked.length ? P.soldout(blockedNames.join(", ")) : P.unknown);
-      const msg = (blocked.length ? P.soldout(blockedNames.join(", ")) + " " : "") + P.added(pv.lines.map((l) => lineText(l, true)).join(", "), pv.total); const s = Date.now(); const a = payload_add ? null : await speak(msg, lang); t.tts = Date.now() - s;   // taps are silent and instant
-      return json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action: "none", audio: a, timings: t });
+      const result = applyTurn(cart, p), next = result.cart, pv = pricedView(next), extra = notices(P, p, result), withExtra = (msg) => [extra, msg].filter(Boolean).join(" ");
+      const answer = async (msg, action) => { const s = Date.now(); const a = payload_add && action === "none" ? null : await speak(msg, lang); t.tts = Date.now() - s; return json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, audio: a, timings: t }); };   // taps are silent and instant
+      if (p.checkout) return pv.lines.length ? answer(withExtra(menu.payWhen === "after" ? P.sent(pv.total) : P.pay(pv.total)), "checkout") : reply(withExtra(P.empty));
+      if (p.clear && !next.length) return answer(withExtra(P.cleared), "clear");
+      if (!result.changed) return reply(extra || P.unknown);
+      return answer(withExtra(next.length ? P.added(pv.lines.map((l) => lineText(l, true)).join(", "), pv.total) : P.empty), "none");
     }
 
     if (req.method === "POST" && url.pathname === "/api/checkout") {

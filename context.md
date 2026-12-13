@@ -36,7 +36,7 @@ Prices always come from the shop's menu (`profiles/*.json`), never from a model.
 |---|---|
 | `orders.js` | Order state machine, FIFO pickup matching, shop profiles, the `tenants` map, persistence calls |
 | `kitchen.js` | Chef scheduler: station mode (task = one dish line) or order mode; transfer and help-with-anything rules |
-| `parser.js` | Text to order. Providers via `PARSER`: groq, llama, ollama, sarvam, rules. Always falls back to rules |
+| `parser.js`, `agent/` | Text and cart to cart changes: shortcut, model (strict JSON, backup model), checks, apply. Offline rules fallback. See `docs/AGENT.md` |
 | `llm.js`, `limiter.js` | Owner copilot call; concurrency gate with a bounded queue (fail fast, fall back) |
 | `sarvam.js` | Sarvam STT and TTS, TTS cache |
 | `insights.js` | Owner facts, suggestions, spoken briefing, rules-based answerer. All numbers computed here |

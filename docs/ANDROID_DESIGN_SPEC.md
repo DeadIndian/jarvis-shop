@@ -169,7 +169,7 @@ fun ChitraguptaTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable
 ```
 
 ## 6. Open questions for you
-1. **Palette**: sky `#00BAF2` + navy `#012B72` as above (Paytm-inspired), or the teal/saffron fallback? Navy-on-sky button text is my accessibility choice; Paytm itself uses white-on-blue in places.
+1. **Palette**: sky `#00BAF2` + navy `#012B72` as above (current), or the teal/saffron fallback? Navy-on-sky button text is my accessibility choice.
 2. **Logo**: OK to draw our own simple mark (waveform in a bag)? Or do you have one?
 3. **Font**: bundle Inter (adds about 300 KB) or stay on the system font?
 4. **Owner tabs**: Today / Menu / Team / Shop. Good, or merge Team into Shop?

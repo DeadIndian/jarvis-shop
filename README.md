@@ -239,7 +239,7 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 
 ### Tests
 ```bash
-npm test      # 11 offline test files: order flow, kitchen, many shops, phone and WhatsApp orders, payment and pickup codes
+npm test      # offline tests: order flow, kitchen, many shops, phone and WhatsApp orders, payment and pickup codes
 ```
 
 ### Project layout

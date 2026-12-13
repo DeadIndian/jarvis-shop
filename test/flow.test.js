@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
 process.env.DATA_DIR = mkdtempSync(join(tmpdir(), "chitragupta-test-"));       // never touch real data
 const { createOrder, markPaid, markOrderReady, markLine, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, flush } = await import("../src/orders.js");
-const { applyToCart, parse } = await import("../src/parser.js");
+const { applyTurn, parse } = await import("../src/parser.js");
 
 const a = createOrder([{ id: "samosa", qty: 2 }], "hi-IN");                              // 101
 const b = createOrder([{ id: "masala_dosa", qty: 1 }, { id: "chai", qty: 1 }]);          // 102
@@ -33,15 +33,12 @@ const g = createOrder([{ id: "chai", qty: 1 }]); assert.equal(cancelOrder(g.id).
 assert.throws(() => createOrder([{ id: "nope", qty: 1 }]));
 setSoldOut("chai", true); assert.throws(() => createOrder([{ id: "chai", qty: 1 }]), /sold out/); setSoldOut("chai", false);
 
-let cart = applyToCart([], { items: { samosa: 2, chai: 1 }, remove: {}, clear: false });
-cart = applyToCart(cart, { items: {}, remove: { samosa: 1 }, clear: false }); assert.deepEqual(cart, [{ id: "samosa", qty: 1 }, { id: "chai", qty: 1 }]);
-assert.deepEqual(applyToCart(cart, { items: {}, remove: {}, clear: true }), []);
-// An explicit decrease must subtract from the existing cart even with a model parser configured.
-process.env.PARSER = "llama";
+const op = (action, id, qty) => ({ action, id, qty, note: "" }), turn = (...ops) => ({ ops, clear: false, checkout: false, notSold: [], priceAsked: [] });
+let cart = applyTurn([], turn(op("add", "samosa", 2), op("add", "chai", 1))).cart;
+cart = applyTurn(cart, turn(op("reduce", "samosa", 1))).cart; assert.deepEqual(cart, [{ id: "samosa", qty: 1 }, { id: "chai", qty: 1 }]);
+assert.deepEqual(applyTurn(cart, { ...turn(), clear: true }).cart, []);
 const less = await parse("reduce chai by one");
-assert.deepEqual(less.remove, { chai: 1 }); assert.deepEqual(less.items, {});
-assert.deepEqual(applyToCart([{ id: "chai", qty: 3 }], less), [{ id: "chai", qty: 2 }]);
-process.env.PARSER = "rules";
+assert.deepEqual(applyTurn([{ id: "chai", qty: 3 }], less).cart, [{ id: "chai", qty: 2 }]);
 const twoLess = await parse("decrease chai by 2");
-assert.deepEqual(applyToCart([{ id: "chai", qty: 3 }], twoLess), [{ id: "chai", qty: 1 }]);
+assert.deepEqual(applyTurn([{ id: "chai", qty: 3 }], twoLess).cart, [{ id: "chai", qty: 1 }]);
 flush(); console.log("ok");

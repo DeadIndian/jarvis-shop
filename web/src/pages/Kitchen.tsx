@@ -43,7 +43,7 @@ function KitchenBody({ who, setWho }: { who: string | null; setWho: (w: string |
   ], loaded, 1200);
   useEvents((e) => {
     if (e.type === "task" && e.chefId === who) { beep(); speakText(e.text, e.lang); }               // spoken ONLY on that chef's device
-    if (e.type === "order" && who === "board") beep();
+    if (e.type === "order" && who === "board") { beep(); speakText(e.text, e.lang); }     // the all-orders screen reads every new order out
     if (e.type === "upcoming" || e.type === "reminder") { beep(); speakText(e.text, e.lang); }      // phone order booked for later / time to start it: every kitchen device
     load();
   });

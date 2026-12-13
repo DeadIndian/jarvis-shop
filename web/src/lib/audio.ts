@@ -1,25 +1,40 @@
 import { post } from "./api";
+import { endpointer, type Heard } from "./vad";
 
-// Mic -> 16 kHz mono WAV (works with Sarvam STT), returned as base64.
-export async function recordWav(stopSignal: Promise<void>): Promise<string> {
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-  let ctx: AudioContext | undefined, src: MediaStreamAudioSourceNode | undefined, proc: ScriptProcessorNode | undefined, rate = 16000;
-  const chunks: Float32Array[] = [];
+// one audio context for the page: phones only allow it to start from a tap, and a call records many times after that tap
+let shared: AudioContext | undefined;
+
+// Mic -> 16 kHz mono WAV (works with Sarvam STT), returned as base64. Stops by itself once the speaker goes quiet;
+// `stopSignal` stops it sooner. Returns null when nobody spoke.
+export async function recordWav(stopSignal: Promise<void>): Promise<string | null> {
+  shared ||= new AudioContext();
+  const ctx = shared; await ctx.resume();
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+  let src: MediaStreamAudioSourceNode | undefined, proc: ScriptProcessorNode | undefined;
+  const chunks: Float32Array[] = [], rate = ctx.sampleRate, listen = endpointer();
+  let heard: Heard = "waiting";
   try {
-    ctx = new AudioContext(); src = ctx.createMediaStreamSource(stream);
-    proc = ctx.createScriptProcessor(4096, 1, 1);
-    proc.onaudioprocess = (e) => chunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
+    src = ctx.createMediaStreamSource(stream);
+    proc = ctx.createScriptProcessor(2048, 1, 1);
+    let quietNow: () => void = () => {};
+    const finished = new Promise<void>((r) => (quietNow = r));
+    proc.onaudioprocess = (e) => {
+      const data = new Float32Array(e.inputBuffer.getChannelData(0)); chunks.push(data);
+      let sum = 0; for (const x of data) sum += x * x;
+      heard = listen(Math.sqrt(sum / data.length), (data.length / rate) * 1000);
+      if (heard === "done" || heard === "nothing") quietNow();
+    };
     src.connect(proc); proc.connect(ctx.destination);
-    await stopSignal;
-    rate = ctx.sampleRate;
+    await Promise.race([stopSignal, finished]);
   } finally {
+    if (proc) proc.onaudioprocess = null;
     proc?.disconnect(); src?.disconnect(); stream.getTracks().forEach((t) => t.stop());
-    if (ctx) await ctx.close();
   }
+  if ((heard as Heard) === "waiting" || (heard as Heard) === "nothing") return null;
   const len = chunks.reduce((s, c) => s + c.length, 0), pcm = new Float32Array(len); let o = 0;
   for (const c of chunks) { pcm.set(c, o); o += c.length; }
   const ratio = rate / 16000, n = Math.floor(len / ratio), out = new Int16Array(n);
-  if (n < 3200) throw new Error("Hold the microphone button a little longer and try again.");
+  if (n < 3200) return null;
   for (let i = 0; i < n; i++) out[i] = Math.max(-1, Math.min(1, pcm[Math.floor(i * ratio)])) * 0x7fff;
   const buf = new ArrayBuffer(44 + out.length * 2), v = new DataView(buf);
   const w = (p: number, s: string) => [...s].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0)));
@@ -30,9 +45,23 @@ export async function recordWav(stopSignal: Promise<void>): Promise<string> {
   return btoa(bin);
 }
 
-export function say(b64: string | null | undefined, text: string, lang?: string) {
-  if (b64) return new Audio("data:audio/wav;base64," + b64).play().catch(() => {});
-  if ("speechSynthesis" in window) { const u = new SpeechSynthesisUtterance(text); u.lang = lang || "en-IN"; speechSynthesis.speak(u); }
+// What is being spoken right now, so that the microphone can wait for it and a tap can cut it short.
+let talking: Promise<void> = Promise.resolve(), hush: (() => void) | null = null;
+export const spoken = () => talking;
+export const stopSpeaking = () => hush?.();
+
+export function say(b64: string | null | undefined, text: string, lang?: string): Promise<void> {
+  hush?.();
+  return (talking = new Promise<void>((resolve) => {
+    let stop = () => {};
+    const done = () => { clearTimeout(limit); if (hush === cut) hush = null; resolve(); };
+    const cut = () => { stop(); done(); };
+    const limit = setTimeout(done, 30000);             // never wait for ever on a browser that reports no end
+    hush = cut;
+    if (b64) { const a = new Audio("data:audio/wav;base64," + b64); stop = () => a.pause(); a.onended = a.onerror = done; a.play().catch(done); }
+    else if ("speechSynthesis" in window && text) { const u = new SpeechSynthesisUtterance(text); u.lang = lang || "en-IN"; u.onend = u.onerror = done; stop = () => speechSynthesis.cancel(); speechSynthesis.speak(u); }
+    else done();
+  }));
 }
 export async function speakText(text: string, lang?: string) {
   try { const r = await post("/api/tts", { text, lang }); say(r.audio, text, lang); } catch { say(null, text, lang); }

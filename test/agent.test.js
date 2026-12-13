@@ -19,6 +19,10 @@ assert.equal(run([], model([["add", "sugar", 0, 22]])).cart[0].qty, 0.5, "money 
 assert.deepEqual(guard(JSON.stringify({ ops: [{ action: "add", item: "soap", qty: 1, rupees: 0, note: "shampoo" }], not_sold: ["shampoo"] })).ops, [], "no stand-ins for things we do not sell");
 assert.match(run([], model([["remove", "rice", 0]])).said, /not in your order/);
 assert.deepEqual(run([], model([["add", "diamonds", 1], ["steal", "rice", 1], ["add", "rice", -2]])).cart, [], "invented items, actions and quantities are dropped");
+assert.equal(run([], model([["add", "rice", 0]])).cart[0].qty, 1, "no quantity means one");
+assert.deepEqual(run(two, model([["remove", "sugar", 0], ["add", "sugar", 0]])).cart, [{ id: "rice", qty: 2 }], "a stray entry does not re-add a removed item");
+assert.deepEqual(run(two, model([["set", "sugar", 0]])).cart, [{ id: "rice", qty: 2 }]);
+{ const r = run([], model([["add", "rice", 20]])); assert.match(r.said, /only have 12 kilo Rice left/); assert.deepEqual(r.cart, []); }
 assert.throws(() => guard("sorry, I cannot help")); assert.throws(() => guard('{"items":{}}'));
 for (const l of ["hi-IN", "te-IN"]) for (const k of ["notSold", "price", "tooMuch", "notInCart"]) assert.equal(typeof say(l)[k], "function");
 

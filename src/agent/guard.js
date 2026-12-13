@@ -15,8 +15,14 @@ export function guard(raw) {
     let qty = Number(x.qty) || 0;
     if (Number(x.rupees) > 0 && item.price > 0) qty = Number(x.rupees) / item.price;   // "ten rupees of sugar": the sum is ours, not the model's
     qty = r2(qty);
-    if (qty < 0 || (qty === 0 && x.action !== "remove")) continue;
-    ops.push({ action: x.action, id: item.id, qty, note: String(x.note || "").trim().slice(0, 60) });
+    let action = x.action;
+    if (qty < 0) continue;
+    if (qty === 0 && action === "set") action = "remove";                                  // "make it zero"
+    if (qty === 0 && action !== "remove") {
+      if (o.ops.some((y) => y !== x && y?.item === x.item && y.action === "remove")) continue;   // a stray extra entry for a removed item
+      qty = 1;                                                                             // no quantity said means one
+    }
+    ops.push({ action, id: item.id, qty, note: String(x.note || "").trim().slice(0, 60) });
   }
   const notSold = (Array.isArray(o.not_sold) ? o.not_sold : []).map((s) => String(s).replace(/[^\p{L}\p{M}\p{N} '&-]/gu, "").trim().slice(0, 40)).filter(Boolean).slice(0, 5);
   // a stand-in the model added "for" something we do not sell (noted as that thing) is dropped

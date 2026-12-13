@@ -23,7 +23,10 @@ export function Counter() { return <Shell role="counter" className="counter">{()
 function CounterBody() {
   const { show, clear, setShop } = useShell(), { askText } = useDialogs();
   const [cfg, setCfg] = useState<Config>({ menu: { shop: "Chitragupta", items: [] }, mock: true, profile: { payWhen: "before", words: {} } });
-  const [cart, setCart] = useState<CartItem[]>([]), [lang, setLang] = useState("en-IN"), [heard, setHeard] = useState(""), [reply, setReply] = useState("");
+  // cartRef is the cart as it is right now, so a request never sends (or overwrites) an older one
+  const cartRef = useRef<CartItem[]>([]), pending = useRef<Promise<unknown>>(Promise.resolve()), [cart, setCartState] = useState<CartItem[]>([]);
+  const setCart = useCallback((u: CartItem[] | ((cur: CartItem[]) => CartItem[])) => { cartRef.current = typeof u === "function" ? u(cartRef.current) : u; setCartState(cartRef.current); }, []);
+  const [lang, setLang] = useState("en-IN"), [heard, setHeard] = useState(""), [reply, setReply] = useState("");
   const [ready, setReady] = useState<Order[]>([]), [modal, setModal] = useState<Modal | null>(null), [checkingOut, setCheckingOut] = useState(false);
   const [table, setTable] = useState(""), [textOpen, setTextOpen] = useState(false), [text, setText] = useState("");
   const scrollRef = useRef<HTMLElement>(null), anchor = useRef<{ id: string; top: number } | null>(null);
@@ -42,7 +45,7 @@ function CounterBody() {
   const loadReady = useCallback(async () => { try { const k = await get("/api/kitchen"); setQueue(k.queue || null); setReady(k.orders.filter((o: Order) => o.status === "ready")); } catch { /* keep the last list */ } }, []);
   useEffect(() => { loadCfg(); loadReady(); }, [loadCfg, loadReady]);
   useTour("counter", [
-    { title: "Take an order", body: "Hold the mic and say it the way a customer would, like “two dosas and a coffee”.", sel: "#mic" },
+    { title: "Take an order", body: "Tap the mic once and talk, like “two dosas and a coffee”. It answers and keeps listening; tap again to stop.", sel: "#mic" },
     { sel: ".dish", title: "Or just tap", body: "Tap a picture on the menu to add that item." },
     { sel: "#total", title: "Check the bill", body: "Items and the running total show up as you add them." },
     { sel: "#checkout", title: "Checkout", body: "Collect payment. The order then goes straight to the kitchen." },
@@ -63,7 +66,7 @@ function CounterBody() {
     });
     setReply("");
   };
-  const reset = useCallback(() => { setCart([]); setHeard(""); setReply(""); setTable(""); }, []);
+  const reset = useCallback(() => { setCart([]); setHeard(""); setReply(""); setTable(""); }, [setCart]);
   const addDish = (m: MenuItem) => {
     const card = scrollRef.current?.querySelector(`[data-add="${CSS.escape(m.id)}"]`); if (card) anchor.current = { id: m.id, top: card.getBoundingClientRect().top };
     change(m.id, m.step || 1);
@@ -74,14 +77,26 @@ function CounterBody() {
   }
 
   // voice / text turns
+  // one request at a time, in the order spoken: each sends the cart the one before it produced
+  // Resolves once the reply has been spoken; false ends a live call (order placed, or something went wrong).
   async function turn(payload: Dict) {
+    const run = pending.current.then(() => runTurn(payload)).catch(() => { show("Something went wrong. Please say it again."); return null; });
+    pending.current = run;
+    const done = await run; if (!done) return false;
+    await done.spoken; return done.again;
+  }
+  async function runTurn(payload: Dict) {
     clear();
-    let r; try { r = await post("/api/turn", { ...payload, cart, lang }); } catch { return show("Can't reach the shop."); }
-    if (r.error) return show(r.error);
-    setHeard(r.heard || ""); setReply(r.reply || ""); const l = r.lang || lang; setLang(l); const next = r.action === "clear" ? [] : r.cart || cart; setCart(next);
+    const sent = cartRef.current;
+    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang }); } catch { show("Can't reach the shop."); return null; }
+    if (r.error) { show(r.error); return null; }
+    if (payload.audio && !r.heard && !r.limited) return { spoken: Promise.resolve(), again: true };     // only noise: keep listening
+    setHeard(r.heard || ""); setReply(r.reply || ""); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next);
     if (r.limited) show(r.reply);
-    scrollRef.current?.scrollTo({ top: 0 }); say(r.audio, r.reply, l);
-    if (r.action === "checkout" && next.some((c: CartItem) => item(c.id))) await checkout(next, l);
+    scrollRef.current?.scrollTo({ top: 0 }); const speaking = say(r.audio, r.reply, l);
+    const ordering = r.action === "checkout" && next.some((c: CartItem) => item(c.id));
+    if (ordering) await checkout(next, l);
+    return { spoken: speaking, again: !ordering && !r.limited };
   }
 
   // checkout and payment. The page never decides that an order is paid: it polls the server, which asks the provider.
@@ -144,7 +159,7 @@ function CounterBody() {
         </div>
         <div className="dock">
           <button className="iconbtn" aria-label="Type instead of speaking" onClick={() => setTextOpen((o) => !o)}><Icon name="keyboard" /></button>
-          <MicButton id="mic" onAudio={(audio) => turn({ audio })} onError={show} />
+          <MicButton id="mic" live onAudio={(audio) => turn({ audio })} onError={show} />
           <button className="btn" id="checkout" disabled={!lines.length || checkingOut} onClick={() => checkout()}>{after ? "Send" : "Checkout"}</button>
         </div>
       </aside>
@@ -153,6 +168,18 @@ function CounterBody() {
       {modal?.k === "handover" && <Handover order={modal.order} after={after} onClose={closeModal} onBill={(order, qr, payUrl) => setModal({ k: "pay", order, qr, payUrl, billing: true })} onDone={(m) => { closeModal(); show(m, "success"); }} />}
     </>
   );
+}
+
+// taps made while a request was in flight are applied on top of its answer
+function keepTaps(sent: CartItem[], now: CartItem[], answer: CartItem[]): CartItem[] {
+  if (sent === now) return answer;
+  const qty = (list: CartItem[], id: string) => list.find((c) => c.id === id)?.qty || 0;
+  const ids = [...new Set([...answer, ...now].map((c) => c.id))];
+  return ids.flatMap((id) => {
+    const gone = qty(sent, id) > 0 && !qty(now, id), q = gone ? 0 : Math.round((qty(answer, id) + qty(now, id) - qty(sent, id)) * 100) / 100;
+    const line = now.find((c) => c.id === id) || answer.find((c) => c.id === id)!;
+    return q > 0 ? [{ ...line, qty: q }] : [];
+  });
 }
 
 function Hint({ first }: { first?: MenuItem }) {

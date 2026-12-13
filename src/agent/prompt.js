@@ -16,7 +16,8 @@ ops: one per item the customer wants changed.
 - set: the new total for an item already in the cart ("make it three", "rice should be one kilo", "only two").
 - reduce: take some away ("one less tea").
 - remove: drop the whole line ("remove the sugar", "no tomatoes").
-qty is in the item's own unit (kg: "half kilo"=0.5, "250 grams"=0.25). If they name a money amount ("10 rupees of sugar"), put it in rupees and set qty 0; otherwise rupees 0. For remove, qty 0.
+qty is in the item's own unit (kg: "half kilo"=0.5, "250 grams"=0.25). If they name an item to add or take away without saying how much, qty is 1.
+List every item they mention, however long the list is. If they name a money amount ("10 rupees of sugar"), put it in rupees and set qty 0; otherwise rupees 0. For remove, qty 0.
 note is a brand, quality or size preference stated for that item, in English, else "".
 "it" or "that" with no item name means the item given as "it" below the cart.
 clear: true only if they want the whole order cancelled.
@@ -26,7 +27,7 @@ price_asked: ids they ask the price or availability of. A question is not an ord
 Greetings and chatter change nothing.
 `.trim();
 
-export const user = (text, cart) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
+export const user = (text, cart) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}${c.note ? ` (${String(c.note).slice(0, 60)})` : ""}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
 Customer: ${text}`;
 
 /** Strict schema: with constrained decoding the model cannot invent an item id or leave a field out. */

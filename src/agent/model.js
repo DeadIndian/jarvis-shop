@@ -13,7 +13,7 @@ const messages = (sys, text, cart) => [{ role: "system", content: sys }, { role:
 
 async function groqModel(model, text, cart, ms) {
   const j = await post((process.env.GROQ_URL || "https://api.groq.com/openai/v1") + "/chat/completions", { Authorization: "Bearer " + process.env.GROQ_API_KEY },
-    { model, temperature: 0, max_completion_tokens: 700, reasoning_effort: "low", messages: messages(system(), text, cart),
+    { model, temperature: 0, max_completion_tokens: 2000, reasoning_effort: "low", messages: messages(system(), text, cart),
       response_format: { type: "json_schema", json_schema: { name: "order_turn", strict: true, schema: schema() } } }, ms, `groq ${model}`);
   return j.choices[0].message.content;
 }
@@ -31,12 +31,12 @@ const providers = {
   async llama(text, cart) { // Sarvam 30B chat template, thinking disabled via a prefilled empty think block
     const p = `<|start_of_turn|><|system|>\n${jsonOnly()}<|end_of_turn|>\n<|start_of_turn|><|user|>\n${user(text, cart)}<|nothink|><|end_of_turn|>\n<|start_of_turn|><|assistant|>\n<think></think>\n`;
     const h = process.env.LLAMA_KEY ? { Authorization: "Bearer " + process.env.LLAMA_KEY } : {};
-    const j = await post(process.env.LLAMA_URL + "/completion", h, { prompt: p, n_predict: 400, temperature: 0, stop: ["<|end_of_turn|>"] }, 8000, "llama");
+    const j = await post(process.env.LLAMA_URL + "/completion", h, { prompt: p, n_predict: 1200, temperature: 0, stop: ["<|end_of_turn|>"] }, 8000, "llama");
     return { raw: j.content, model: "sarvam-30b" };
   },
   async ollama(text, cart) {
     const model = process.env.OLLAMA_MODEL || "qwen3.8:27b";
-    const j = await post((process.env.OLLAMA_URL || "http://localhost:11434") + "/api/chat", {}, { model, stream: false, think: false, keep_alive: "10m", format: schema(), options: { temperature: 0, num_predict: 400 }, messages: messages(system(), text, cart) }, 15000, "ollama");
+    const j = await post((process.env.OLLAMA_URL || "http://localhost:11434") + "/api/chat", {}, { model, stream: false, think: false, keep_alive: "10m", format: schema(), options: { temperature: 0, num_predict: 1200 }, messages: messages(system(), text, cart) }, 15000, "ollama");
     return { raw: j.message.content, model };
   },
   async sarvam(text, cart) { return { raw: await chat(messages(jsonOnly(), text, cart)), model: "sarvam" }; },

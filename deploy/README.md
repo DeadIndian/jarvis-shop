@@ -50,6 +50,9 @@ ssh dead@arena21 'cd /home/dead/chitragupta && git pull --ff-only && npm ci --om
   && kill -TERM $(systemctl show chitragupta -p MainPID --value)'
 ```
 
+The database is `data/chitragupta.db` (with `-wal` and `-shm` beside it while running), so back up the whole `data/` folder.
+Rolling back to a commit from before the database reads the old JSON files, which hold nothing newer than the upgrade.
+
 systemd restarts the service by itself (no sudo needed); the `kill` flushes shop data first. `web/dist/` is built on Arena 21
 and is not in git. Take a tarball into `/home/dead/chitragupta-backups/` before a risky change. If `git pull` complains, someone
 edited a tracked file on the server: look at `git diff` before anything else.

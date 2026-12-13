@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import { get, post, ls, setRole, clearSession } from "./api";
+import { get, post, ls, setRole, clearSession, signedInUser, token } from "./api";
 import { useDialogs } from "../components/Sheet";
 import type { Role } from "./types";
 
@@ -12,6 +12,7 @@ export function useEnterRole() {
     if (ls.get("multi") === "1" && !ls.get("tok_" + role)) { try { if ((await get("/api/mode")).multi === false) ls.set("multi", "0"); } catch { return "Can't reach the shop."; } }
     if (ls.get("multi") === "1" && !ls.get("tok_" + role)) {
       const code = ls.get("code"); if (!code) { nav("/?pick"); return null; }
+      if (signedInUser()) return "Your account can't open this screen.";
       if (role === "owner" && pin === undefined) { const p = await askPin(); if (p === null) return null; pin = p; }
       let r; try { r = await post("/api/join", { code, role, pin }); } catch { return "Can't reach the shop."; }
       if (r.error) return r.error;
@@ -23,5 +24,8 @@ export function useEnterRole() {
 
 export function useSignOut() {
   const nav = useNavigate();
-  return useCallback(() => { clearSession(); nav("/?pick"); }, [nav]);
+  return useCallback(async () => {
+    if (token()) { try { await post("/api/logout"); } catch { /* offline: still forget it here */ } }
+    clearSession(); nav("/?pick");
+  }, [nav]);
 }

@@ -11,7 +11,7 @@ Built for the Scaler x Wispr hackathon. Repo folder is `jarvis-shop`; package na
 
 | Piece | Where | Notes |
 |---|---|---|
-| Server | `server.js` (about 360 lines) + `src/*.js` | Plain Node `http`, one process serves many shops. File-based storage, no database. |
+| Server | `server.js` (about 360 lines) + `src/*.js` | Plain Node `http`, one process serves many shops. SQLite database through `node:sqlite` (`src/db.js`). |
 | Web app | `web/` | React + TypeScript + Vite. Built into `web/dist`, served by the server. Pages: Onboarding, Counter, Kitchen, Owner, Admin. |
 | Android app | `android/` | Kotlin + Compose, separate from the server. Same API. `docs/ANDROID_*` hold the design spec and rewrite plan. |
 | Phone agent | `src/voice.js`, `src/telephony.js` | Exotel Voicebot streams 8 kHz audio over a WebSocket; the agent answers and takes orders. |
@@ -19,9 +19,13 @@ Built for the Scaler x Wispr hackathon. Repo folder is `jarvis-shop`; package na
 | Deploy | `Dockerfile`, `docker-compose.yml`, `deploy/` | `deploy/laptop.sh` runs or cuts over shop.golla.in from the laptop. |
 | Tests | `test/*.test.js` | Plain `node:assert` scripts. `npm test` runs them all after `node --check server.js`. |
 
+## Data
+
+`data/chitragupta.db` holds shops, users, sessions, each shop's settings document, orders, order items, payments (`transactions`, one per paid order, never rewritten) and the staff activity trail (`audit`). Shops from the earlier JSON files are imported on first use and the files are left in place; they stop being updated after that. Owners read the records at Owner → History (`src/history.js`).
+
 ## How a request flows
 
-1. A device joins with a **shop code** (counter, kitchen) or code + **owner PIN** (owner) and gets an HMAC-signed stateless token (`src/tenants.js`). It sends `Authorization: Bearer <token>`.
+1. A person signs in with **shop code + username + password** (`/api/login`), or a shared device joins with the code (counter, kitchen, only while the shop allows it) or code + **owner PIN** (`/api/join`). Either way it gets a random session token, stored hashed and revocable (`src/auth.js`), and sends `Authorization: Bearer <token>`. Roles (owner, manager, counter, kitchen) map to permissions per route in `src/rbac.js`; an unlisted route is owner-only.
 2. `gateway()` in `server.js` resolves the shop and runs the handler inside `runIn(tenant, ...)` (`src/tenant.js`, `AsyncLocalStorage`).
 3. State modules (`orders`, `kitchen`, `insights`, `parser`, `pay`) read `menu`, `orders`, `soldOut` and `kitchenState` through proxies that resolve to the current shop. This is why one process can hold many shops without mixing data.
 4. Voice turn: browser records 16 kHz mono WAV, `POST /api/turn`, Sarvam STT (translate mode, so text comes back in English), `parser.js` turns it into `{items, remove, checkout, clear}`, replies come from fixed templates in `phrases.js` and Sarvam TTS (cached).

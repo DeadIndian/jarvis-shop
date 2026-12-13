@@ -220,7 +220,7 @@ dialog.alert .body { display: flex; flex-direction: column; gap: 16px; padding: 
 .card.late-card { border: 2px solid var(--error); }
 
 /* owner */
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); flex: none; padding: 8px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }
+.tabs { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; flex: none; padding: 8px 0 12px; background: var(--bg); border-top: 1px solid var(--line); }
 .tabs button { display: flex; flex-direction: column; align-items: center; gap: 4px; border: 0; background: none; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
 .tabs button span { display: grid; place-items: center; width: 64px; height: 32px; border-radius: 999px; transition: background-color .15s; }
 .tabs button.on { color: var(--fg); font-weight: 600; }
@@ -353,7 +353,7 @@ input, select { font-size: 16px; } /* stops iOS zooming into fields */
   /* owner: bottom tabs become a left rail */
   .app.owner { max-width: 1120px; display: grid; grid-template-columns: 96px minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
   .app.owner > #top, .app.owner > #banners { grid-column: 1 / -1; }
-  .app.owner > .tabs { grid-column: 1; grid-row: 3; grid-template-columns: 1fr; align-content: start; gap: 16px; padding: 24px 0; border-top: 0; border-right: 1px solid var(--line); background: transparent; }
+  .app.owner > .tabs { grid-column: 1; grid-row: 3; grid-auto-flow: row; grid-template-columns: 1fr; align-content: start; gap: 16px; padding: 24px 0; border-top: 0; border-right: 1px solid var(--line); background: transparent; }
   .app.owner > .scroll { grid-column: 2; grid-row: 3; padding-right: 24px; }
   .app.kitchen > .scroll { padding-right: 24px; }
   .app.owner > .scroll > section { max-width: 760px; margin: 0 auto; }

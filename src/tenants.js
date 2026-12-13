@@ -1,35 +1,28 @@
-// Shop registry + access control for multi-shop mode. A shop is created once (name, type, owner PIN) and gets a short SHOP CODE.
-// Devices join with the code (counter / kitchen) or code + owner PIN (owner) and receive a signed, stateless token (HMAC), so any
-// number of app servers can verify requests without a session store. The registry is small; per-shop data lives in the shop's own file.
+// Shop registry for multi-shop mode, plus the signed links that need no sign-in (pay, track, self-order). Staff accounts and sessions
+// are in auth.js, roles and permissions in rbac.js.
 import { randomBytes, createHmac, scrypt, timingSafeEqual } from "node:crypto";
-import { readFileSync, writeFileSync, mkdirSync, renameSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { dataDir } from "./store.js";
+import { db, dataDir, closeDb } from "./db.js";
 import { profiles } from "./orders.js";
 import { isMulti } from "./tenant.js";
 
-export const ROLES = ["counter", "kitchen", "owner"];
-let reg = null, byCode = null;
-const regFile = () => join(dataDir(), "tenants.json");
-function load() {
-  if (reg) return reg; try { reg = JSON.parse(readFileSync(regFile(), "utf8")); } catch { reg = {}; }
-  reg.shops ||= {}; byCode = new Map(Object.values(reg.shops).map((s) => [s.code, s.id])); return reg;
-}
-function save() { mkdirSync(dataDir(), { recursive: true }); const f = regFile(), tmp = f + ".tmp"; writeFileSync(tmp, JSON.stringify(reg)); renameSync(tmp, f); }
-export const resetRegistry = () => { reg = null; byCode = null; secret = null; };
+export { ROLES, can } from "./rbac.js";
+export const resetRegistry = () => { closeDb(); secret = null; };
 
+const shopRow = (s) => s && { id: s.id, code: s.code, name: s.name, profile: s.profile, salt: s.salt, pinHash: s.pin_hash, plan: JSON.parse(s.plan), quickJoin: !!s.quick_join, createdAt: s.created_at };
 const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const newCode = () => { let c; do { c = Array.from(randomBytes(6), (b) => ALPHA[b % ALPHA.length]).join(""); } while (byCode.has(c)); return c; };
+const newCode = () => { let c; do { c = Array.from(randomBytes(6), (b) => ALPHA[b % ALPHA.length]).join(""); } while (shopByCode(c)); return c; };
 const hashPin = (pin, salt) => new Promise((ok, no) => scrypt(String(pin), salt, 32, (e, k) => (e ? no(e) : ok(k.toString("hex")))));   // async: hashing must not block the event loop for other shops
 
-export async function createShop({ name, profile, pin }, code) {          // code: only for the test shop, never from a signup request
-  load(); name = String(name || "").trim();
+export async function createShop({ name, profile, pin }, code, { quickJoin = true } = {}) {   // code: only for the test shop, never from a signup request
+  name = String(name || "").trim();
   if (name.length < 2 || name.length > 40) throw new Error("shop name must be 2-40 characters");
   if (!profiles[profile]) throw new Error("unknown shop type");
   if (!/^\d{4,6}$/.test(String(pin || ""))) throw new Error("owner PIN must be 4-6 digits");
-  const id = "s_" + randomBytes(5).toString("hex"), salt = randomBytes(8).toString("hex");
-  const shop = { id, name, profile, code: code || newCode(), salt, pinHash: await hashPin(pin, salt), createdAt: Date.now(), plan: {} };
-  reg.shops[id] = shop; byCode.set(shop.code, id); save(); return shop;
+  const id = "s_" + randomBytes(5).toString("hex"), salt = randomBytes(8).toString("hex"), pinHash = await hashPin(pin, salt);
+  db().prepare("INSERT INTO shops (id, code, name, profile, salt, pin_hash, quick_join, created_at) VALUES (?,?,?,?,?,?,?,?)").run(id, code || newCode(), name, profile, salt, pinHash, quickJoin ? 1 : 0, Date.now());
+  return getShop(id);
 }
 
 // ---- test shop: a published code and owner PIN, so anyone can try an install without signing up (only when DEMO_SHOP is on)
@@ -38,9 +31,10 @@ export const demoOn = () => isMulti() && /^(1|true|yes|on)$/i.test(process.env.D
 /** Creates the test shop once. Returns it when newly created, null when it already exists. */
 export const ensureDemoShop = async () => (shopByCode(DEMO.code) ? null : createShop(DEMO, DEMO.code));
 
-export const getShop = (id) => load().shops[id] || null;
-export const shopByCode = (code) => { load(); const id = byCode.get(String(code || "").trim().toUpperCase()); return id ? reg.shops[id] : null; };
-export const listShops = () => Object.values(load().shops);
+export const getShop = (id) => shopRow(db().prepare("SELECT * FROM shops WHERE id = ?").get(String(id))) || null;
+export const shopByCode = (code) => shopRow(db().prepare("SELECT * FROM shops WHERE code = ?").get(String(code || "").trim().toUpperCase())) || null;
+export const listShops = () => db().prepare("SELECT * FROM shops ORDER BY created_at").all().map(shopRow);
+export const setQuickJoin = (id, on) => db().prepare("UPDATE shops SET quick_join = ? WHERE id = ?").run(on ? 1 : 0, id);
 export const pinOkFor = async (shop, pin) => { try { return timingSafeEqual(Buffer.from(await hashPin(pin, shop.salt), "hex"), Buffer.from(shop.pinHash, "hex")); } catch { return false; } };
 export const publicShop = (s) => ({ id: s.id, name: s.name, profile: s.profile, code: s.code, createdAt: s.createdAt });
 
@@ -52,7 +46,6 @@ function key() {
   mkdirSync(dataDir(), { recursive: true }); secret = randomBytes(32).toString("hex"); writeFileSync(f, secret, { mode: 0o600 }); return secret;
 }
 const b64 = (x) => Buffer.from(x).toString("base64url"), mac = (p) => createHmac("sha256", key()).update(p).digest("base64url");
-export const issue = (shopId, role, days = 30) => { const p = b64(JSON.stringify({ s: shopId, r: role, exp: Date.now() + days * 864e5 })); return p + "." + mac(p); };
 /** Signed, stateless link token for paying one order: no login needed, valid only for that shop + order. */
 export const payToken = (shopId, orderId) => { const p = b64(JSON.stringify({ s: shopId, o: orderId })); return p + "." + mac("pay." + p); };
 /** Signed start-of-ordering stamp for the self-order page: proves when this customer began, so the time limit cannot be dodged by the browser. */
@@ -67,22 +60,6 @@ export function verifyPayToken(token) {
   const want = mac("pay." + p); if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
   try { const d = JSON.parse(Buffer.from(p, "base64url").toString()); return d.s && d.o ? { shop: d.s, order: d.o } : null; } catch { return null; }
 }
-export function verify(token) {
-  const [p, sig] = String(token || "").split("."); if (!p || !sig) return null;
-  const want = mac(p); if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
-  try { const d = JSON.parse(Buffer.from(p, "base64url").toString()); return d.exp > Date.now() && ROLES.includes(d.r) ? { shop: d.s, role: d.r } : null; } catch { return null; }
-}
-
-// ---- what each role may call (owner = everything)
-const RULES = {
-  counter: [["*", "/api/config"], ["POST", "/api/turn"], ["POST", "/api/cart"], ["POST", "/api/checkout"], ["*", "/api/order/"], ["GET", "/api/kitchen"], ["POST", "/api/tts"], ["POST", "/api/confirm"], ["GET", "/api/events"], ["POST", "/api/deliver"]],
-  kitchen: [["*", "/api/config"], ["GET", "/api/kitchen"], ["POST", "/api/ready"], ["POST", "/api/deliver"], ["POST", "/api/soldout"], ["*", "/api/chefs/"], ["POST", "/api/line/"], ["POST", "/api/order/"], ["POST", "/api/tts"], ["GET", "/api/events"]],
-};
-export function can(role, method, path) {
-  if (role === "owner") return true;
-  return (RULES[role] || []).some(([m, p]) => (m === "*" || m === method) && (p.endsWith("/") ? path.startsWith(p) : path === p));
-}
-
 // ---- brute-force / abuse throttles (in memory; per process)
 const fails = new Map(), signups = new Map();
 export const locked = (k) => { const f = fails.get(k); return !!f && f.n >= 5 && Date.now() < f.until; };

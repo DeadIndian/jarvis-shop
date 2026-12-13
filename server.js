@@ -10,10 +10,15 @@ import { createQr, verifyPaid, isMock, isEmail, isRazorpay, payMode, checkoutInf
 import { startMailWatcher } from "./src/bankmail.js";
 import { runIn, isMulti, cur } from "./src/tenant.js";
 import { loadState, saveState } from "./src/store.js";
+import { audit } from "./src/db.js";
+import { can, permissionsOf } from "./src/rbac.js";
+import { asActor } from "./src/actor.js";
+import { handleAccounts, handleRecords } from "./src/account-routes.js";
+import * as auth from "./src/auth.js";
 import { sampleState } from "./src/demo.js";
-import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
+import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, setQuickJoin, locked, failed, cleared, signupAllowed, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
-import { startWork, persist, owesAtPickup, startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
+import { startWork, persist, owesAtPickup, startDue, phoneLeadMs, holdForPickup, flush, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
@@ -56,7 +61,7 @@ const KITCHEN_LANG = process.env.KITCHEN_LANG || "en-IN";
 // live updates (SSE) are scoped to ONE shop: each shop state owns its own set of connected devices
 const emitTo = (t, type, data = {}) => { const m = `data: ${JSON.stringify({ type, ...data })}\n\n`; for (const c of t.clients) c.write(m); };
 const emit = (type, data = {}) => emitTo(cur(), type, data);
-setInterval(() => { for (const t of tenants.values()) for (const c of t.clients) c.write(": ping\n\n"); }, 20000).unref();
+setInterval(() => { for (const t of tenants.values()) for (const c of t.clients) if (c.sessionId && !auth.sessionAlive(c.sessionId)) c.end(); else c.write(": ping\n\n"); }, 20000).unref();   // a signed-out or disabled device stops getting updates
 // Counter speaker announces "order N is ready" in the customer's language whenever an order completes (from any path).
 const wire = (t) => { t.hooks.ready = (o) => notifyReady(o) || emitTo(t, "ready", { number: o.number, lang: o.lang, text: t.menu.payWhen === "after" || o.payLater ? say(o.lang).readyPay(o.number) : say(o.lang).ready(o.number) }); };
 // Run the scheduler and speak each new task on that chef's own device (SSE event addressed by chefId).
@@ -137,8 +142,11 @@ function sendDraft(d, lang, table = "", extra = {}) {
   return { order: o };
 }
 const counterDraft = (id) => (/^[\w-]{8,40}$/.test(String(id || "")) ? draftOf("c:" + id) : null);
-async function app(req, res, url, role) {
+async function app(req, res, url, role, who) {
   try {
+    const kit = { json, body, who, flush, emit };
+    if (who && (await handleAccounts(req, res, url, kit))) return;
+    if (await handleRecords(req, res, url, kit)) return;
     if (url.pathname === "/api/config") return json(res, 200, { menu: menuView(), profile: profileView(), sarvam: sarvamEnabled(), mock: isMock(), payMode: payMode(), parser: parserName() });
 
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
@@ -218,7 +226,7 @@ async function app(req, res, url, role) {
     }
     if (req.method === "POST" && url.pathname === "/api/deliver") { const b = JSON.parse((await body(req)).toString()), number = Number(b.number), o = orders.find((x) => x.number === number); if (!o) return json(res, 404, { error: "no such order" }); { const e = await codeError(o, b, role, req); if (e) return json(res, 403, { error: e }); } const ok = !!deliver(number); if (ok) dispatch(); return json(res, 200, { delivered: ok }); }
 
-    if (url.pathname === "/api/events") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", ...CORS }); res.write("retry: 2000\n\n"); const t = cur(); t.clients.add(res); req.on("close", () => t.clients.delete(res)); return; }
+    if (url.pathname === "/api/events") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", ...CORS }); res.write("retry: 2000\n\n"); const t = cur(); res.sessionId = who?.id; t.clients.add(res); req.on("close", () => t.clients.delete(res)); return; }
     if (req.method === "POST" && url.pathname === "/api/soldout") { const { id, soldOut: v } = JSON.parse((await body(req)).toString()); const ok = setSoldOut(id, !!v); if (ok) emit("menu"); return json(res, ok ? 200 : 400, { ok }); }
     // what changed by tapping, said aloud like a spoken change
     if (req.method === "POST" && url.pathname === "/api/confirm") { const b = JSON.parse((await body(req)).toString()), d = counterDraft(b.draft); if (d) return await liveCatchUp(res, d, b);
@@ -461,6 +469,9 @@ async function trackRoute(req, res, p) {
     return json(res, 200, { shop: menu.shop, number: o.number, lines: o.lines.map((l) => ({ name: l.name, qty: l.qty, unit: l.unit })), total: o.total, paid: !!o.paidAt, payLater: menu.payWhen === "after" || !!o.payLater, pin: o.paidAt || o.payLater || menu.payWhen === "after" ? o.pin : null, review: `/review/${m[1]}`, ...trackView(o) });
   });
 }
+// changes worth keeping a trail of (sign-ins and staff changes are recorded where they happen)
+const AUDITED = [[/^\/api\/checkout$/, "order.placed"], [/\/cancel$/, "order.cancelled"], [/\/cash$/, "order.cash"], [/\/bill$/, "order.billed"], [/^\/api\/deliver$/, "order.handed_over"],
+  [/^\/api\/catalog$/, "menu.changed"], [/^\/api\/shop$/, "shop.type_changed"], [/^\/api\/shop\/limits$/, "shop.limits_changed"], [/^\/api\/shop\/pay-when$/, "shop.payment_timing_changed"], [/^\/api\/kitchen\/config$/, "kitchen.setup_changed"], [/^\/api\/soldout$/, "menu.sold_out_changed"]];
 async function gateway(req, res) {
   const url = new URL(req.url, "http://x"), p = url.pathname;
   if (req.method === "OPTIONS") { res.writeHead(204, { ...CORS, ...(req.headers["access-control-request-private-network"] === "true" ? { "Access-Control-Allow-Private-Network": "true" } : {}) }); return res.end(); }
@@ -475,35 +486,53 @@ async function gateway(req, res) {
     if (p.startsWith("/api/track/")) return await trackRoute(req, res, p);
     if (p.startsWith("/wa/")) return await handleWhatsApp(req, res, { ...voiceHooks, tenantFor: shopTenant });   // not limited by the phone-order settings
     if (!p.startsWith("/api/")) return await serveStatic(res, p);
-    let tenant, role = "owner";
+    let tenant, role = "owner", who = null;
     if (isMulti()) {
-      if (req.method === "POST" && p === "/api/shops") {                               // create a shop
+      const device = String(req.headers["user-agent"] || "");
+      const signedIn = (shop, role, user) => ({ token: auth.startSession(shop.id, role, { userId: user?.id, device, days: role === "owner" || role === "manager" ? 30 : 90 }), role, permissions: permissionsOf(role), user: user ? { name: user.name, username: user.username } : null });
+      if (req.method === "POST" && p === "/api/shops") {                               // create a shop, with the owner's own account when a username is given
         const b = JSON.parse((await body(req)).toString() || "{}");
         if (process.env.SIGNUP_KEY && b.key !== process.env.SIGNUP_KEY) return json(res, 403, { error: "signups need an invite key" });
         if (!signupAllowed(clientIp(req))) return json(res, 429, { error: "too many signups from this address, try later" });
-        let shop; try { shop = await createShop(b); } catch (e) { return json(res, 400, { error: e.message }); }
-        return json(res, 200, { shop: publicShop(shop), token: issue(shop.id, "owner"), role: "owner" });
+        const account = b.username ? { username: b.username, name: b.ownerName, password: b.password, role: "owner" } : null;
+        let shop, user = null;
+        try { if (account) auth.checkAccount(account); shop = await createShop(b, undefined, { quickJoin: !account }); if (account) { user = await auth.createUser(shop.id, account); auth.signedIn(user.id); } }
+        catch (e) { return json(res, 400, { error: e.message }); }
+        audit(shop.id, user ? { userId: user.id, name: user.name, role: "owner" } : null, "shop.created", shop.name);
+        return json(res, 200, { shop: publicShop(shop), ...signedIn(shop, "owner", user) });
       }
-      if (req.method === "POST" && p === "/api/join") {                                // pair a device with a shop code (+ owner PIN for the owner role)
+      if (req.method === "POST" && p === "/api/login") {                               // a person signs in with shop code + username + password
+        const b = JSON.parse((await body(req)).toString() || "{}"), key = "login:" + clientIp(req) + ":" + String(b.code || "").toUpperCase() + ":" + String(b.username || "").toLowerCase();
+        if (locked(key)) return json(res, 429, { error: "too many wrong attempts, wait a few minutes" });
+        const shop = shopByCode(b.code), user = await auth.checkPassword(shop?.id || "", b.username, String(b.password || ""));
+        if (!shop || !user) { failed(key); if (shop) audit(shop.id, null, "signin.failed", String(b.username || "")); return json(res, 403, { error: "wrong shop code, username or password" }); }
+        cleared(key); audit(shop.id, { userId: user.id, name: user.name, role: user.role }, "signin");
+        return json(res, 200, { ...signedIn(shop, user.role, user), shop: { name: shop.name, profile: shop.profile } });
+      }
+      if (req.method === "POST" && p === "/api/join") {                                // shared device: shop code (+ owner PIN for the owner screen)
         const b = JSON.parse((await body(req)).toString() || "{}"), key = clientIp(req) + ":" + String(b.code || "").toUpperCase();
         if (locked(key)) return json(res, 429, { error: "too many wrong attempts, wait a few minutes" });
         const shop = shopByCode(b.code);
-        if (!shop || !ROLES.includes(b.role) || (b.role === "owner" && !(await pinOkFor(shop, b.pin)))) { failed(key); return json(res, 403, { error: !shop ? "unknown shop code" : "wrong PIN" }); }
-        cleared(key); return json(res, 200, { token: issue(shop.id, b.role, b.role === "owner" ? 30 : 90), role: b.role, shop: { name: shop.name, profile: shop.profile } });
+        if (!shop || !["owner", "counter", "kitchen"].includes(b.role) || (b.role === "owner" && !(await pinOkFor(shop, b.pin)))) { failed(key); return json(res, 403, { error: !shop ? "unknown shop code" : "wrong PIN" }); }
+        if (b.role !== "owner" && !shop.quickJoin) return json(res, 403, { error: "this shop needs a staff sign-in. Ask the owner for your username and password." });
+        cleared(key); const who = signedIn(shop, b.role, null); audit(shop.id, { name: b.role === "owner" ? "Owner (PIN)" : `Shared ${b.role} device`, role: b.role }, "device.joined", b.role);
+        return json(res, 200, { ...who, shop: { name: shop.name, profile: shop.profile } });
       }
       if (p.startsWith("/api/admin/")) {                                               // platform operator view
         if (!process.env.ADMIN_KEY || req.headers["x-admin-key"] !== process.env.ADMIN_KEY) return json(res, 403, { error: "admin key required" });
         if (p === "/api/admin/shops") return json(res, 200, { shops: listShops().map((s) => ({ ...publicShop(s), ...summary(s.id) })), loaded: tenants.size });
         return json(res, 404, { error: "not found" });
       }
-      const auth = req.headers.authorization || ""; const who = verify(auth.startsWith("Bearer ") ? auth.slice(7) : url.searchParams.get("t"));
-      if (!who) return json(res, 401, { error: "sign in with a shop code" });
-      if (!can(who.role, req.method, p)) return json(res, 403, { error: "this device role cannot do that" });
+      const header = req.headers.authorization || ""; who = auth.session(header.startsWith("Bearer ") ? header.slice(7) : url.searchParams.get("t"));
+      if (!who) return json(res, 401, { error: "please sign in" });
+      if (!can(who.role, req.method, p)) return json(res, 403, { error: "your role cannot do that" });
       const meta = getShop(who.shop); if (!meta) return json(res, 401, { error: "shop no longer exists" });
       role = who.role; tenant = loadTenant(who.shop, { name: meta.name, profile: meta.profile, plan: meta.plan });
+      const action = AUDITED.find(([re]) => req.method === "POST" && re.test(p))?.[1];          // record who did what, once it has succeeded
+      if (action) res.on("finish", () => { if (res.statusCode < 300) audit(who.shop, who, action, p.match(/ORD\d+/)?.[0]?.replace("ORD", "order #") || ""); });
     } else tenant = loadTenant("default");
     if (!tenant.hooks.ready) wire(tenant);
-    return await runIn(tenant, () => app(req, res, url, role));
+    return await runIn(tenant, () => asActor(who, () => app(req, res, url, role, who)));
   } catch (e) {
     if (e.message === "request too large") return json(res, 413, { error: e.message });
     if (e instanceof SyntaxError) return json(res, 400, { error: "bad request" });

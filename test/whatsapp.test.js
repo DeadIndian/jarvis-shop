@@ -39,13 +39,16 @@ await send({ ListId: "add:" + menu.items[0].id }); assert.match(last(), /Total/)
 await send({ ButtonPayload: "clear" }); await send({ ButtonPayload: "done" }); assert.equal(orders.length, 1);
 await send({ Body: "flying carpet" }); assert.match(last(), /couldn't find/);
 await send({ NumMedia: "1", MediaContentType0: "audio/ogg", MediaUrl0: "https://api.twilio.com/x" }); assert.match(last(), /switched off/);
-o.status = "ready"; notifyReady(o); await new Promise((r) => setTimeout(r, 10)); assert.match(last(), /packed[\s\S]*Pickup code/);
+o.status = "ready"; const at = sent.length; notifyReady(o); await new Promise((r) => setTimeout(r, 200));
+assert.match(sent[at].Body || sent[at].ContentVariables, /packed[\s\S]*Pickup code/); assert.match(sent[at + 1].MediaUrl, /\.png$/, "pay on collection: the QR comes with the ready message");
 notifyPaid({ number: 1, lang: "en-IN" }); notifyReady({ number: 1 }); const quiet = sent.length; await new Promise((r) => setTimeout(r, 10)); assert.equal(sent.length, quiet, "other orders send nothing");
 
 // pay-first shop: a pay link is sent, nothing is cooked until paid, and an unpaid order lapses
 const { setShop } = await import("../src/orders.js"); o.status = "delivered"; assert.ok(!setShop("tiffin").error); assert.equal(menu.payWhen, "before", "tiffin is pay-first");
 await send({ Body: "menu" }); await send({ ListId: "add:" + menu.items[0].id }); await send({ Body: "that's all" });
-const t = orders.at(-1); assert.equal(t.status, "awaiting_payment"); assert.match(last(), /https:\/\/shop\.example\/pay\//); assert.equal(hooks.notified, 1);
+const t = orders.at(-1); assert.equal(t.status, "awaiting_payment"); assert.match(sent.at(-2).Body, /https:\/\/shop\.example\/pay\//); assert.equal(hooks.notified, 1);
+assert.match(sent.at(-1).MediaUrl, /\/wa\/media\/[0-9a-f]{32}\.png$/, "with the payment QR"); assert.match(sent.at(-1).Body, /Scan to pay ₹/);
+const qrPath = new URL(sent.at(-1).MediaUrl).pathname;
 assert.deepEqual(expireUnpaidPhone(Date.now() + 36e5).map((x) => x.number), [t.number]);
 
 // voice replies: a spoken clip Twilio can fetch, then the text
@@ -57,8 +60,9 @@ before = sent.length; await send({ ListId: "add:" + menu.items[0].id }); assert.
 const get = async (url) => { let status, body, type; await handleWhatsApp({ method: "GET", url, headers: {} }, { writeHead: (c, h) => { status = c; type = h["Content-Type"]; }, end: (b) => (body = b) }, hooks); return { status, body, type }; };
 const clip = await get(new URL(sent[before].MediaUrl).pathname); assert.equal(clip.status, 200); assert.equal(clip.type, "audio/ogg"); assert.equal(clip.body.subarray(0, 4).toString(), "OggS");
 assert.equal((await get("/wa/media/" + "0".repeat(32) + ".ogg")).status, 404);
+const qr = await get(qrPath); assert.equal(qr.type, "image/png"); assert.equal(qr.body.subarray(1, 4).toString(), "PNG");
 before = sent.length; await send({ Body: "menu" }); await send({ Body: "that's all" });
-assert.equal(sent.length, before + 3, "pay-first voice order: spoken menu, spoken total, link");
+assert.equal(sent.length, before + 4, "pay-first voice order: spoken menu, spoken total, link, QR");
 const pay = sent.filter((m) => /\/pay\//.test(m.Body || "")).at(-1); assert.match(pay.Body, /^https:\/\/shop\.example\/pay\/\S+$/, "the link is sent alone");
 before = sent.length; await send({ Body: "text" }); assert.doesNotMatch(sent.slice(before).map((m) => m.Body || m.ContentVariables || "").join(), /₹₹/); await send({ ListId: "add:" + menu.items[0].id }); assert.ok(sent.slice(before).every((m) => !m.MediaUrl), "text replies send no audio");
 console.log("whatsapp ok");

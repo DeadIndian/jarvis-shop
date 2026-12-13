@@ -11,6 +11,7 @@ import { parse, applyTurn, notices } from "./parser.js";
 import { say, replyLang } from "./phrases.js";
 import { menu, orders, priceCart, createOrder, isOut, persist } from "./orders.js";
 import { payToken } from "./tenants.js";
+import { createQrPng } from "./pay.js";
 import { lineText, unitPrice } from "./units.js";
 
 const env = (k) => (process.env[k] || "").trim();
@@ -58,12 +59,12 @@ export async function sendWhatsApp(to, text, buttons) {
   } catch (e) { console.warn("[whatsapp] send failed:", e.message); return { ok: false, error: e.message }; }
 }
 
-// Twilio sends audio by fetching it from a public address, so each clip is kept in memory for a few minutes under a random name.
+// Twilio sends audio and pictures by fetching it from a public address, so each clip is kept in memory for a few minutes under a random name.
 const clips = new Map(), CLIP_MS = 10 * 60e3;
-function keepClip(buf) {
+function keepClip(buf, ext = "ogg") {
   for (const [k, c] of clips) if (Date.now() - c.at > CLIP_MS || clips.size > 100) clips.delete(k);
-  const id = randomBytes(16).toString("hex"); clips.set(id, { buf, at: Date.now() });
-  return `${publicUrl()}/wa/media/${id}.ogg`;
+  const id = randomBytes(16).toString("hex"); clips.set(id, { buf, type: ext === "png" ? "image/png" : "audio/ogg", at: Date.now() });
+  return `${publicUrl()}/wa/media/${id}.${ext}`;
 }
 
 async function sendVoice(to, text, lang) {
@@ -74,6 +75,16 @@ async function sendVoice(to, text, lang) {
     await message(to, { MediaUrl: keepClip(ogg) });
     return true;
   } catch (e) { console.warn("[whatsapp] voice reply failed:", e.message); return false; }
+}
+
+/** The payment QR as a picture. It comes on top of the link, so a failure here only costs the picture. */
+async function sendPayQr(to, o) {
+  if (!publicUrl()) return;
+  try {
+    const png = await createQrPng(o); persist();
+    const amount = o.payPaise ? (o.payPaise / 100).toFixed(2) : o.total;      // in email mode the exact paise identify the payment
+    await message(to, { Body: `Scan to pay ₹${amount} for order #${o.number}`, MediaUrl: keepClip(png, "png") });
+  } catch (e) { console.warn("[whatsapp] payment QR failed:", e.message); }
 }
 
 /**
@@ -197,7 +208,8 @@ async function checkout(from, session, hooks, tenant, prefix) {
     return reply(from, session, `${prefix}Order *#${o.number}* placed.\n${list}\n*Total ₹${o.total}*, pay when you collect.\nPickup code: *${o.pin}*`, `${P.sent(o.total)} ${P.placed(o.number, o.pin)}`);
   }
   const link = `${publicUrl()}/pay/${payToken(tenant.id, o.id)}`;
-  return reply(from, session, `${prefix}Order *#${o.number}*\n${list}\n*Total ₹${o.total}*\nPay here to confirm: ${link}`, P.payLink(o.total), undefined, link);
+  await reply(from, session, `${prefix}Order *#${o.number}*\n${list}\n*Total ₹${o.total}*\nPay here to confirm: ${link}`, P.payLink(o.total), undefined, link);
+  return sendPayQr(from, o);
 }
 
 /** Tells a WhatsApp customer about their own order, in the form they chose. Does nothing for other orders. */
@@ -206,7 +218,7 @@ export function notifyPaid(o) { if (o.wa) notify(o, say(o.lang).paid(o.number), 
 export function notifyReady(o) {
   if (!o.wa) return;
   const owes = (menu.payWhen === "after" || o.payLater) && !o.paidAt, text = owes ? say(o.lang).readyPay(o.number) : say(o.lang).ready(o.number);
-  notify(o, text, `${text} ${say(o.lang).placed(o.number, o.pin)}`);
+  notify(o, text, `${text} ${say(o.lang).placed(o.number, o.pin)}`).then(() => (owes ? sendPayQr(o.wa, o) : null));
 }
 
 /** Which shop this sender is ordering from: "shop <code>" picks one, WA_SHOP is the default. */
@@ -231,8 +243,8 @@ const queues = new Map();   // one message at a time per sender, so quick messag
 export async function handleWhatsApp(req, res, hooks) {
   const plain = (code, text, type = "text/plain") => { res.writeHead(code, { "Content-Type": type }); res.end(text); };
   if (!whatsappEnabled()) return plain(404, "not found");
-  const clip = req.url.match(/^\/wa\/media\/([0-9a-f]{32})\.ogg$/);
-  if (clip) { const c = clips.get(clip[1]); if (!c) return plain(404, "not found"); res.writeHead(200, { "Content-Type": "audio/ogg", "Content-Length": c.buf.length }); return res.end(req.method === "HEAD" ? undefined : c.buf); }
+  const clip = req.url.match(/^\/wa\/media\/([0-9a-f]{32})\.(?:ogg|png)$/);
+  if (clip) { const c = clips.get(clip[1]); if (!c) return plain(404, "not found"); res.writeHead(200, { "Content-Type": c.type, "Content-Length": c.buf.length }); return res.end(req.method === "HEAD" ? undefined : c.buf); }
   if (req.url.split("?")[0] !== "/wa/webhook") return plain(404, "not found");
   if (req.method !== "POST") return plain(405, "use POST");
   const chunks = []; let n = 0;

@@ -130,7 +130,7 @@ That file has the common ones; add any other from the tables below.
 | `PHONE_SHOP` | send every phone order to this shop code |
 | `PHONE_AGENT_NUMBER`, `PUBLIC_URL` | number owners forward calls to; public app address |
 | `PHONE_LEAD_MIN` | minutes before pickup that cooking starts (`30`) |
-| `PHONE_PAY` | `link` to text callers a payment link |
+| `PHONE_PAY` | pay-first shops: `link` texts callers a payment link, `counter` has them pay at pickup (`link` once `SMS_PROVIDER` and `PUBLIC_URL` are set) |
 | `SMS_PROVIDER` | `mock` (default, only logs) or `exotel` |
 | `EXOTEL_SENDER`, `EXOTEL_HOST`, `EXOTEL_DLT_ENTITY_ID`, `EXOTEL_DLT_TEMPLATE_ID`, `SMS_PAY_TEMPLATE` | Exotel sender and Indian SMS registration details |
 | `SIGNUPS_PER_HOUR` | new shops allowed per address (`10`) |

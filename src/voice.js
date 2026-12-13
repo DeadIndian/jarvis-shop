@@ -9,7 +9,7 @@ import { runIn } from "./tenant.js";
 import { allowed, track } from "./usage.js";
 import { menu, priceCart, createOrder, isOut, persist, holdForPickup, cancelOrder, startWork } from "./orders.js";
 import { payToken } from "./tenants.js";
-import { sendSms } from "./sms.js";
+import { sendSms, smsProvider } from "./sms.js";
 import { parse, applyTurn, notices } from "./parser.js";
 import { say } from "./phrases.js";
 import { lineText, unitPrice } from "./units.js";
@@ -170,6 +170,9 @@ export function toMobile(s) {
   let d = String(s || "").replace(/\D/g, ""); if (d.length === 12 && d.startsWith("91")) d = d.slice(2); else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
   return /^[6-9]\d{9}$/.test(d) ? "+91" + d : null;
 }
+/** A pay-first shop texts callers a payment link once it can really send one (a provider and a public address). Until then they
+ *  pay at pickup, so that no order waits for a text that never arrives. PHONE_PAY=link or =counter decides it either way. */
+const textsPayLink = () => (process.env.PHONE_PAY ? process.env.PHONE_PAY === "link" : smsProvider() !== "mock" && !!process.env.PUBLIC_URL);
 const summary = (priced) => `${priced.lines.map((l) => lineText(l, true)).join(", ")}. Total ${priced.total} rupees.`;
 
 export async function handlePhoneTool(req, res, hooks) {
@@ -211,7 +214,7 @@ export async function handlePhoneTool(req, res, hooks) {
             : `I need to know when the caller will collect it. ${ask}`;
           return send(200, { ok: false, needs: "pickup_time", reason: why, message });
         }
-        const payFirst = menu.payWhen === "before" && process.env.PHONE_PAY === "link"; let mobile = null;   // parked: PHONE_PAY=link texts a pay link instead of paying at pickup
+        const payFirst = menu.payWhen === "before" && textsPayLink(); let mobile = null;
         if (payFirst) { mobile = toMobile(input.pay_phone) || toMobile(input.caller);
           if (!mobile) return send(200, { ok: false, needs: "phone_number", message: "I could not get a valid mobile number to send the payment link to. Ask the caller to say their 10 digit mobile number, then try again. Nothing is booked yet." }); }
         let order; try { order = createOrder(priced.lines.map((l) => ({ id: l.id, qty: l.qty, note: l.note })), "en-IN"); }

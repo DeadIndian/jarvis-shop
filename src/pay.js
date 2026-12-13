@@ -33,16 +33,21 @@ export async function checkoutInfo(order) { return { key: process.env.RAZORPAY_K
 const keyOf = (order) => `${order.shop}:${order.id}`;
 const upiLink = (vpa, rupees, order) => `upi://pay?pa=${encodeURIComponent(vpa)}&pn=${encodeURIComponent(menu.shop)}&am=${rupees}&cu=INR&tn=${encodeURIComponent(order.id)}`;
 
+/** The UPI link for real payment to the shop, for an amount the bank's mail can be matched to. */
+function emailUpiLink(order) {
+  const vpa = process.env.UPI_ID; if (!vpa) throw new Error("UPI_ID is not set");
+  const paise = reserve(keyOf(order), order.total);
+  order.payPaise = paise; order.qrAt = Date.now();                    // the amount to match and when to start listening for it
+  return upiLink(vpa, (paise / 100).toFixed(2), order);
+}
 export async function createQr(order) {
   if (mode() === "razorpay") { await rzpOrder(order); return qrImage(payUrl(order)); }      // the QR is the link to the pay page
-  if (mode() === "email") {
-    const vpa = process.env.UPI_ID; if (!vpa) throw new Error("UPI_ID is not set");
-    const paise = reserve(keyOf(order), order.total);
-    order.payPaise = paise; order.qrAt = Date.now();                    // the amount to match and when to start listening for it
-    return qrImage(upiLink(vpa, (paise / 100).toFixed(2), order));
-  }
+  if (mode() === "email") return qrImage(emailUpiLink(order));
   return qrImage(upiLink("demo@upi", order.total.toFixed(2), order));
 }
+/** The QR sent to a customer's chat, as a PNG (chat apps do not show SVG). Real UPI in email mode; otherwise the order's pay page,
+ *  so that scanning it also works in the demo. */
+export const createQrPng = (order) => QRCode.toBuffer(mode() === "email" ? emailUpiLink(order) : payUrl(order), { width: 600, margin: 2 });
 
 // Returns true only when the money has really arrived. Never trust the client.
 export async function verifyPaid(order) {

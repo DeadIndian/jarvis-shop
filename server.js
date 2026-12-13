@@ -361,9 +361,7 @@ async function payRoute(req, res, p) {
       if (isMock()) o.mockPaid = true;                                                     // demo checkout: the button is the payment
       let paidOk = false; try { paidOk = await verifyPaid(o); } catch (e) { console.log(`[pay] ${e.message}`); return json(res, 502, { ok: false, error: "Could not check the payment just now. Try again in a moment." }); }
       if (!paidOk) return json(res, 402, { ok: false, error: isMock() ? "payment not confirmed" : "Payment not received yet. It can take a minute after you pay." });
-      if (o.status === "ready") { settle(o, "upi"); emit("update"); return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin }); }   // the bill of an order paid on collection
-      markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
-      await voiceHooks.onOrder(t, o); notifyPaid(o);                                                    // tells the kitchen now, or schedules it if pickup is later
+      await paid(t, o);
       return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin });
     }
     if (o.status === "cancelled") return payPage(res, 410, "<h1>Link expired</h1><p class='mut'>This order was not paid in time and was cancelled. Please call the shop again.</p>");
@@ -564,6 +562,12 @@ const shopTenant = (code) => {
   if (!t.hooks.ready) wire(t);
   return t;
 };
+/** Money has arrived for an order paid away from the counter. */
+async function paid(t, o) {
+  if (o.status === "ready") { settle(o, "upi"); emit("update"); return; }                            // the bill of an order paid on collection
+  markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
+  await voiceHooks.onOrder(t, o); notifyPaid(o);                                                     // tells the kitchen now, or schedules it if pickup is later
+}
 const voiceHooks = {
   tenantFor: async (code) => {
     code = process.env.PHONE_SHOP || code;      // send every phone order to this shop, whatever code the voice agent sends
@@ -580,6 +584,12 @@ attachVoice(voiceServer, voiceHooks);
 if (isMulti()) setInterval(() => { const idle = +process.env.TENANT_IDLE_MS || 15 * 60e3; for (const [id, t] of tenants) if (Date.now() - t.lastUsed > idle && t.clients.size === 0 && !runIn(t, () => orders.some((o) => o.status === "scheduled"))) unloadTenant(id); }, 60e3).unref();   // a shop with phone orders waiting stays loaded so they start on time
 // Start scheduled phone orders when their time comes: put them in the kitchen and remind everyone.
 setInterval(() => { for (const t of tenants.values()) runIn(t, () => { if (expireUnpaidPhone().length) emit("update"); const due = startDue(); if (!due.length) return; for (const o of due) emit("reminder", { order: view(o), lang: KITCHEN_LANG, text: say(KITCHEN_LANG).phoneRemind(o.number, fmtClock(o.pickupAt)) }); dispatch(); }); }, 15000).unref();
+// A QR scanned straight from a WhatsApp chat opens no page that would ask whether it was paid, so real UPI payments are checked here.
+if (isEmail()) setInterval(() => { for (const t of tenants.values()) runIn(t, async () => {
+  for (const o of orders.filter((x) => x.wa && x.payPaise && !x.paidAt && (x.status === "awaiting_payment" || (x.status === "ready" && owesAtPickup(x))))) {
+    try { if (await verifyPaid(o) && !o.paidAt) await paid(t, o); } catch (e) { console.log(`[pay] ${e.message}`); }
+  }
+}); }, 5000).unref();
 // shops with orders booked for later are loaded at boot, so they still start on time after a restart
 if (isMulti()) for (const s of listShops()) if (loadState(s.id)?.orders?.some((o) => o.status === "scheduled")) shopTenant(s.code);
 // load the shops that take phone orders at boot, so orders scheduled before a restart still start on time

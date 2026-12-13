@@ -17,6 +17,7 @@ goes into the same cart, kitchen and pickup-code flow as the counter. It runs on
 | Answers | text, with **That's all / Clear / Menu** buttons | audio only, spoken by Sarvam |
 | `menu` | list of items and prices | read out |
 | Payment link (pay-first shops) | in the order message | sent as its own message, because it cannot be spoken |
+| Payment QR (pay-first at order; pay-after when ready) | picture | picture |
 
 The voice-or-text question is always text. If speech generation fails, a voice customer gets the text instead.
 

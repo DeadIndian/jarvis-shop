@@ -52,7 +52,10 @@ Each response has `ok` and a plain-English `message` the agent can read out. `bo
 - A phone order booked more than `PHONE_LEAD_MIN` minutes (default 30) before pickup waits as `scheduled` and moves to the kitchen, with a spoken
   reminder, when that lead time begins. A closer pickup starts `cooking` as soon as it is booked.
 
-## Parked: pay-first phone orders by SMS link (`PHONE_PAY=link`, needs SMS provider + DLT; off by default)
+## Pay-first phone orders by SMS link
+On once `SMS_PROVIDER` (with its DLT registration) and `PUBLIC_URL` are set; `PHONE_PAY=link` or `counter` forces it on or off.
+In the agent's instructions, have it repeat what the tool's message says about payment instead of always saying to pay at the counter.
+
 - `/phone/book` reserves the order as `awaiting_payment`, texts a pay link to the caller (`caller` / `pay_phone`, validated as an Indian mobile) and tells the agent
   to say the order is confirmed only after payment. The kitchen hears about it when the customer pays, so nothing is cooked for unpaid orders.
 - `GET /pay/<signed token>` (served on the main port, i.e. `PUBLIC_URL`) shows the order and a simulated checkout (or, with `PAYMENT_MODE=email`, the UPI QR); `POST /pay/<token>/confirm` marks it paid
@@ -62,7 +65,7 @@ Each response has `ok` and a plain-English `message` the agent can read out. `bo
 
 ## Who pays when (current rule)
 - **Counter orders** in the tiffin shop are paid when ordering (`payWhen: "before"`: QR / simulated payment, then the kitchen starts).
-- **Phone orders** are paid at the counter when collected, in every shop: they carry `payLater: true`, go straight to the kitchen (or are held until 30 min before pickup),
+- **Phone orders** are paid at the counter when collected (except pay-first shops that text a link, above): they carry `payLater: true`, go straight to the kitchen (or are held until 30 min before pickup),
   and are handed over only after the counter bills them (QR or cash). No pickup code is needed for them.
 
 ## Pickup codes

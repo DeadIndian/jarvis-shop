@@ -14,11 +14,6 @@
   "setup": "Kitchen setup"
  },
  "parserRole": "canteen order",
- "examples": [
-  "\"one samosa and a tea\" -> {\"items\":{\"samosa\":{\"q\":1,\"note\":\"\"},\"chai\":{\"q\":1,\"note\":\"\"}},\"remove\":{},\"checkout\":false,\"clear\":false}",
-  "\"दो बर्गर, बिना प्याज, बस इतना ही\" -> {\"items\":{\"veg_burger\":{\"q\":2,\"note\":\"no onion\"}},\"remove\":{},\"checkout\":true,\"clear\":false}",
-  "\"remove the samosa\" -> {\"items\":{},\"remove\":{\"samosa\":1},\"checkout\":false,\"clear\":false}"
- ],
  "items": [
   {
    "id": "masala_dosa",

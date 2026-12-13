@@ -14,12 +14,6 @@
   "setup": "Packing team"
  },
  "parserRole": "grocery shop order",
- "examples": [
-  "\"one kilo rice and half kilo sugar\" -> {\"items\":{\"rice\":{\"q\":1,\"note\":\"\"},\"sugar\":{\"q\":0.5,\"note\":\"\"}},\"remove\":{},\"checkout\":false,\"clear\":false}",
-  "\"दो पैकेट मैगी और एक किलो पके हुए टमाटर, बस\" -> {\"items\":{\"maggi\":{\"q\":2,\"note\":\"\"},\"tomato\":{\"q\":1,\"note\":\"ripe\"}},\"remove\":{},\"checkout\":true,\"clear\":false}",
-  "\"250 grams dal, Tata salt one packet\" -> {\"items\":{\"toor_dal\":{\"q\":0.25,\"note\":\"\"},\"salt\":{\"q\":1,\"note\":\"Tata\"}},\"remove\":{},\"checkout\":false,\"clear\":false}",
-  "\"remove the sugar\" -> {\"items\":{},\"remove\":{\"sugar\":1},\"checkout\":false,\"clear\":false}"
- ],
  "items": [
   {
    "id": "rice",

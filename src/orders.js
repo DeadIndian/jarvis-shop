@@ -4,6 +4,8 @@ const PROFILE_DIR = new URL("../profiles/", import.meta.url);
 export const profiles = Object.fromEntries(readdirSync(PROFILE_DIR).filter((f) => f.endsWith(".json")).map((f) => { const p = JSON.parse(readFileSync(new URL(f, PROFILE_DIR))); return [p.id, p]; }));
 import { cur, proxyOf, setDefaultFactory } from "./tenant.js";
 import { loadState, saveState } from "./store.js";
+import { actorName } from "./actor.js";
+const by = (o, key) => { const n = actorName(); if (n) o[key] = n; };
 const r2 = (x) => Math.round(x * 100) / 100;
 
 // ---- per-shop runtime state. Everything a shop owns lives in one object; the exports below are proxies to the CURRENT shop (see tenant.js).
@@ -18,7 +20,7 @@ export function loadTenant(id, meta = {}) {
   let t = tenants.get(id); if (t) { t.lastUsed = Date.now(); if (meta.plan) t.plan = meta.plan; return t; }
   const saved = loadState(id) || {};
   t = { id, plan: meta.plan || {}, name: meta.name || saved.name || null, orders: saved.orders || [], soldOut: new Set(saved.soldOut || []), kitchen: { mode: "station", chefs: [], ...(saved.kitchen || {}) }, menu: {}, byId: {},
-    catalogs: saved.catalog || {}, payWhen: ["before", "after"].includes(saved.payWhen) ? saved.payWhen : null, limits: { orderMin: 5, payMin: 10, extMin: 2, maxWaitMin: 0, workers: 1, queue: "smart", capMin: 0, slotMin: 0, slotCap: 5, ...(saved.limits || {}) }, learn: saved.learn || {}, calib: saved.calib || { ratio: 1, n: 0 }, seq: 100, timer: null, hooks: { ready: null }, usage: saved.usage || {}, clients: new Set(), lastUsed: Date.now() };   // clients (live SSE) is runtime only
+    catalogs: saved.catalog || {}, payWhen: ["before", "after"].includes(saved.payWhen) ? saved.payWhen : null, limits: { orderMin: 5, payMin: 10, extMin: 2, maxWaitMin: 0, workers: 1, queue: "smart", capMin: 0, slotMin: 0, slotCap: 5, ...(saved.limits || {}) }, learn: saved.learn || {}, calib: saved.calib || { ratio: 1, n: 0 }, seq: 100, timer: null, hooks: { ready: null }, usage: saved.usage || {}, drafts: saved.drafts || {}, clients: new Set(), lastUsed: Date.now() };   // clients (live SSE) is runtime only
   t.seq = t.orders.reduce((m, o) => Math.max(m, o.number), 100);
   activate(t, profiles[saved.shop] ? saved.shop : profiles[meta.profile] ? meta.profile : profiles[process.env.SHOP] ? process.env.SHOP : "canteen");
   if (t.menu.fulfil === "pack") t.kitchen.mode = "order";   // a picker takes whole slips
@@ -35,7 +37,7 @@ const byId = proxyOf(() => cur().byId);
 export const itemById = (id) => cur().byId[id];
 export const isOut = (id) => soldOut.has(id) || (byId[id]?.stock != null && byId[id].stock <= 0);
 
-export function flushTenant(t) { clearTimeout(t.timer); saveState(t.id, { orders: t.orders, soldOut: [...t.soldOut], kitchen: t.kitchen, shop: t.menu.id, payWhen: t.payWhen || null, limits: t.limits, learn: t.learn, calib: t.calib, name: t.name, catalog: { ...t.catalogs, [t.menu.id]: t.menu.items }, usage: t.usage }); }
+export function flushTenant(t) { clearTimeout(t.timer); saveState(t.id, { orders: t.orders, soldOut: [...t.soldOut], kitchen: t.kitchen, shop: t.menu.id, payWhen: t.payWhen || null, limits: t.limits, learn: t.learn, calib: t.calib, name: t.name, catalog: { ...t.catalogs, [t.menu.id]: t.menu.items }, usage: t.usage, drafts: t.drafts }); }
 export const flush = () => flushTenant(cur());
 export const flushAll = () => { for (const t of tenants.values()) flushTenant(t); };
 export function unloadTenant(id) { const t = tenants.get(id); if (!t) return; flushTenant(t); tenants.delete(id); }
@@ -63,18 +65,19 @@ export function createOrder(cart, lang = "en-IN", table = "", extra = {}) {
   lines.forEach((l) => { const m = byId[l.id]; if (m.stock != null) m.stock = r2(m.stock - l.qty); });   // reserve stock for this order
   const num = ++cur().seq;
   const o = { id: `ORD${num}`, number: num, pin: String(1000 + Math.floor(Math.random() * 9000)), shop: menu.id, lines, total, lang, status: "awaiting_payment", createdAt: Date.now(), startedAt: null, paidAt: null, readyAt: null, deliveredAt: null, ...(table ? { table: String(table).slice(0, 8) } : {}), ...extra };
+  by(o, "createdBy");
   if (menu.payWhen === "after") startWork(o);               // restaurant / kirana: the slip goes to the team now, the customer pays at the end
   orders.push(o); if (o.status === "cooking") etaHooks.start?.(o); persist(); return o;
 }
 // pay-first shops: payment confirmed -> work starts (or, with no kitchen, the order is simply handed over)
 export function markPaid(o) {
-  if (o.status !== "awaiting_payment") return o; o.paidAt = Date.now(); o.payMs = o.paidAt - o.createdAt;     // how long the customer took to pay
+  if (o.status !== "awaiting_payment") return o; o.paidAt = Date.now(); o.method ||= "upi"; by(o, "paidBy"); o.payMs = o.paidAt - o.createdAt;     // how long the customer took to pay
   if (menu.fulfil === "instant") { o.status = "delivered"; o.startedAt = o.readyAt = o.deliveredAt = o.paidAt; } else { startWork(o, o.paidAt); if (o.slot) holdForPickup(o, o.pickupAt, o.paidAt, o.leadMs); }
   persist(); return o;
 }
 // pay-after shops: the finished order is billed at the counter; paying (UPI verified, or cash) completes the hand-over
 export function settle(o, method = "upi") {
-  if (o.status !== "ready" || o.paidAt) return null; o.paidAt = Date.now(); o.method = method; o.status = "delivered"; o.deliveredAt = o.paidAt; persist(); return o;
+  if (o.status !== "ready" || o.paidAt) return null; o.paidAt = Date.now(); o.method = method; o.status = "delivered"; o.deliveredAt = o.paidAt; by(o, "paidBy"); by(o, "deliveredBy"); persist(); return o;
 }
 const live = (st) => ["awaiting_payment", "scheduled", "cooking", "ready"].includes(st);
 // Phone orders booked well ahead wait as "scheduled" and start cooking PHONE_LEAD_MIN (default 30) minutes before pickup.
@@ -194,11 +197,11 @@ const restock = (o) => o.lines.forEach((l) => { const m = byId[l.id]; if (m?.sto
 export function expireUnpaidPhone(now = Date.now(), ttl = (Number(process.env.PAY_TTL_MIN) || 15) * 60e3) {
   const selfTtl = getLimits().payMin * 60e3;
   const gone = orders.filter((o) => o.status === "awaiting_payment" && (["phone", "whatsapp"].includes(o.source) ? now - o.createdAt > ttl : o.source === "self" && now - o.createdAt > selfTtl));
-  gone.forEach((o) => { o.status = "cancelled"; o.expired = true; restock(o); }); if (gone.length) persist(); return gone;
+  gone.forEach((o) => { o.status = "cancelled"; o.cancelledAt = now; o.expired = true; restock(o); }); if (gone.length) persist(); return gone;
 }
 /** True when this order is paid at the counter at pickup: every order in pay-after shops, and phone orders in any shop. */
 export const owesAtPickup = (o) => menu.payWhen === "after" || !!o.payLater;
-export function cancelOrder(id) { const o = orders.find((x) => x.id === id); if (!o || !(o.status === "awaiting_payment" || (owesAtPickup(o) && (o.status === "cooking" || o.status === "scheduled")))) return null; o.status = "cancelled"; restock(o); persist(); return o; }
+export function cancelOrder(id) { const o = orders.find((x) => x.id === id); if (!o || !(o.status === "awaiting_payment" || (owesAtPickup(o) && (o.status === "cooking" || o.status === "scheduled")))) return null; o.status = "cancelled"; o.cancelledAt = Date.now(); by(o, "cancelledBy"); restock(o); persist(); return o; }
 // every order has a 4-digit pickup code the customer is given when ordering; the counter checks it before handing over (or billing, for orders paid at pickup)
 /** Checks the pickup code the customer shows. Strict: an unknown order or a missing code never passes, and after 5 wrong tries the order is locked
  *  (only the owner can then hand it over). The code is never in any view of the order and never spoken at the counter. */
@@ -209,7 +212,7 @@ export const pinOk = (num, pin) => {
   if (String(pin || "").trim() === o.pin) { o.pinFails = 0; return true; }
   o.pinFails = (o.pinFails || 0) + 1; persist(); return false;
 };
-export function deliver(num) { const o = orders.find((x) => x.number === num && x.status === "ready"); if (o && (!owesAtPickup(o) || o.paidAt)) { o.status = "delivered"; o.deliveredAt = Date.now(); persist(); return o; } return null; }
+export function deliver(num) { const o = orders.find((x) => x.number === num && x.status === "ready"); if (o && (!owesAtPickup(o) || o.paidAt)) { o.status = "delivered"; o.deliveredAt = Date.now(); by(o, "deliveredBy"); persist(); return o; } return null; }
 // picker cannot find an item: drop it from the bill (only where payment comes after packing)
 export function markUnavailable(number, lineId) {
   if (menu.payWhen !== "after") return { error: "bill already paid" };

@@ -7,7 +7,7 @@ import { runIn, isMulti } from "./tenant.js";
 import { allowed, track } from "./usage.js";
 import { stt, tts, sarvamEnabled } from "./sarvam.js";
 import { wrapWav } from "./telephony.js";
-import { parse, applyToCart } from "./parser.js";
+import { parse, applyTurn, notices } from "./parser.js";
 import { say, replyLang } from "./phrases.js";
 import { menu, orders, priceCart, createOrder, isOut, persist } from "./orders.js";
 import { payToken } from "./tenants.js";
@@ -165,24 +165,23 @@ async function turn(from, session, f, hooks, tenant) {
   if (command === "menu") return sendMenu(from);
   if (/^(hi|hello|hey|start|namaste|namaskaram)$/.test(command)) return welcome(from, session);
 
+  const none = { ops: [], clear: false, checkout: false, notSold: [], priceAsked: [] };
   let p;
-  if (tapped.startsWith("add:")) p = { items: { [tapped.slice(4)]: 1 }, notes: {}, remove: {}, checkout: false, clear: false };
-  else if (command === "done") p = { items: {}, notes: {}, remove: {}, checkout: true, clear: false };
-  else if (command === "clear") p = { items: {}, notes: {}, remove: {}, checkout: false, clear: true };
-  else p = await parse(text);
+  if (tapped.startsWith("add:")) p = { ...none, ops: [{ action: "add", id: tapped.slice(4), qty: 1, note: "" }] };
+  else if (command === "done") p = { ...none, checkout: true };
+  else if (command === "clear") p = { ...none, clear: true };
+  else p = await parse(text, session.cart);
 
-  if (p.clear) { session.cart = []; return reply(from, session, heard + P.cleared, P.cleared); }
-  const blocked = Object.keys(p.items).filter(isOut), blockedNames = blocked.map((id) => menu.items.find((i) => i.id === id)?.name || id);
-  blocked.forEach((id) => delete p.items[id]);
-  const next = applyToCart(session.cart, p), changed = Object.keys(p.items).length || Object.keys(p.remove).length;
+  const result = applyTurn(session.cart, p), next = result.cart, extra = notices(P, p, result);
   session.cart = next;
-  const priced = priceCart(next), soldText = blocked.length ? P.soldout(blockedNames.join(", ")) : "", sold = soldText ? soldText + "\n" : "";
+  if (p.clear && !next.length) return reply(from, session, heard + P.cleared, P.cleared);
+  const priced = priceCart(next), sold = extra ? extra + "\n" : "";
   const list = priced.lines.map((l) => `• ${lineText(l, true)} — ₹${l.amount}`).join("\n");
 
   if (p.checkout) return checkout(from, session, hooks, tenant, heard + sold);
-  if (!changed) return reply(from, session, heard + (soldText || P.unknown), soldText || P.unknown);
-  if (!priced.lines.length) return reply(from, session, heard + P.empty, P.empty);
-  const spoken = (soldText ? soldText + " " : "") + P.added(priced.lines.map((l) => lineText(l, true)).join(", "), priced.total);
+  if (!result.changed) return reply(from, session, heard + (extra || P.unknown), extra || P.unknown);
+  if (!priced.lines.length) return reply(from, session, heard + sold + P.empty, [extra, P.empty].filter(Boolean).join(" "));
+  const spoken = (extra ? extra + " " : "") + P.added(priced.lines.map((l) => lineText(l, true)).join(", "), priced.total);
   return reply(from, session, `${heard}${sold}${list}\n*Total ₹${priced.total}*`, spoken, CART_BUTTONS);
 }
 

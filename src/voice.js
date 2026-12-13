@@ -10,7 +10,7 @@ import { allowed, track } from "./usage.js";
 import { menu, priceCart, createOrder, isOut, persist, holdForPickup, cancelOrder, startWork } from "./orders.js";
 import { payToken } from "./tenants.js";
 import { sendSms } from "./sms.js";
-import { parse, applyToCart } from "./parser.js";
+import { parse, applyTurn, notices } from "./parser.js";
 import { say } from "./phrases.js";
 import { lineText, unitPrice } from "./units.js";
 
@@ -92,19 +92,16 @@ async function handleCall(ws, url, hooks) {
       }
 
       // ordering: same rules as the counter's /api/turn
-      const p = await parse(text);
-      const blocked = Object.keys(p.items).filter((id) => isOut(id)), blockedNames = blocked.map((id) => menu.items.find((i) => i.id === id)?.name).filter(Boolean);
-      blocked.forEach((id) => delete p.items[id]);
-      if (p.clear) { call.cart = []; await speak(P().cleared); return; }
-      const next = applyToCart(call.cart, p), priced = priceCart(next);
-      if (p.checkout) {
-        if (!priced.lines.length) { await speak(P().empty); return; }
-        call.cart = next; call.phase = "pickup"; await speak(P().askPickup); return;
-      }
-      const changed = Object.keys(p.items).length || Object.keys(p.remove).length;
-      if (!changed) { await speak(blocked.length ? P().soldout(blockedNames.join(", ")) : P().unknown); return; }
+      const p = await parse(text, call.cart);
+      const result = applyTurn(call.cart, p), next = result.cart, priced = priceCart(next), extra = notices(P(), p, result), withExtra = (msg) => [extra, msg].filter(Boolean).join(" ");
       call.cart = next;
-      await speak((blocked.length ? P().soldout(blockedNames.join(", ")) + " " : "") + P().added(priced.lines.map((l) => lineText(l, true)).join(", "), priced.total));
+      if (p.checkout) {
+        if (!priced.lines.length) { await speak(withExtra(P().empty)); return; }
+        call.phase = "pickup"; await speak(withExtra(P().askPickup)); return;
+      }
+      if (p.clear && !next.length) { await speak(withExtra(P().cleared)); return; }
+      if (!result.changed) { await speak(extra || P().unknown); return; }
+      await speak(withExtra(next.length ? P().added(priced.lines.map((l) => lineText(l, true)).join(", "), priced.total) : P().empty));
     });
   }
 
@@ -163,11 +160,8 @@ function readJson(req, limit = 64 * 1024) {
 
 /** Turns what the caller said into a priced cart using the same parser as the counter. */
 async function priceSpoken(text) {
-  const p = await parse(String(text || ""));
-  const blocked = Object.keys(p.items).filter((id) => isOut(id)), names = blocked.map((id) => menu.items.find((i) => i.id === id)?.name).filter(Boolean);
-  blocked.forEach((id) => delete p.items[id]);
-  const cart = applyToCart([], p), priced = priceCart(cart);
-  return { cart, priced, soldOut: names };
+  const result = applyTurn([], await parse(String(text || ""))), priced = priceCart(result.cart);
+  return { cart: result.cart, priced, soldOut: result.soldOut };
 }
 /** True when the caller named more things than we matched (e.g. an item that is not on the menu). */
 const missed = (text, priced) => text.split(/,|\band\b|\baur\b|\bplus\b|और/i).filter((x) => /[a-z\u0900-\u0DFF]{3,}/i.test(x)).length > priced.lines.length;

@@ -4,8 +4,7 @@ Status: steps 1-5 done in `android/` (native app built, installed and checked on
 
 ## Goal
 Replace the Capacitor/WebView app in `apk/` with a clean native Android app and a professional UI.
-Hackathon context: Paytm AI track, so the UI follows a **Paytm-inspired** look and principles
-(palette + clarity + trust cues). Do NOT use the Paytm logo or name as our branding; the product is "Chitragupta for Shops".
+Hackathon context: India Runs on Voice (Scaler x Wispr Flow). The product is "Chitragupta for Shops", with a clear, high-trust payments-app look.
 
 ## Scope decisions (made by the user)
 - Full rewrite, all three roles: Counter, Kitchen, Owner.
@@ -16,8 +15,8 @@ Hackathon context: Paytm AI track, so the UI follows a **Paytm-inspired** look a
   (payload suggestion: JSON or URL with server URL + shop code) but typing the URL/code must always work.
 - Do not start or leave the backend running unless asked.
 
-## Design direction (Paytm-inspired)
-- Colour (approximate, verify visually): Paytm-style bright blue ~`#00BAF2` as the accent/primary action colour and deep navy
+## Design direction (blue and navy)
+- Colour (approximate, verify visually): bright sky blue ~`#00BAF2` as the accent/primary action colour and deep navy
   ~`#012B72` for headers, primary text and strong surfaces. White surfaces, light grey-blue backgrounds, green for success/paid,
   amber for pending, red for errors. Light and dark themes via Material 3 colour roles.
 - Principles: lots of white space, big rounded cards, one clear primary action per screen in the thumb zone (bottom third),
@@ -25,7 +24,7 @@ Hackathon context: Paytm AI track, so the UI follows a **Paytm-inspired** look a
   confirmation, clear order numbers), simple language, instant feedback and a satisfying success moment after payment.
 - Use 8-pt spacing grid, max ~4 type sizes and 2 weights, 60/30/10 colour rule (from the `mobile-app-ui-design` skill; ignore its
   React/Tailwind examples, implement in Compose + Material 3).
-- Suggested earlier fallback palette if Paytm colours are unwanted: teal `#0F766E` + saffron `#F59E0B`.
+- Suggested earlier fallback palette if the blue palette is unwanted: teal `#0F766E` + saffron `#F59E0B`.
 
 ## Onboarding (better than the web app's role picker)
 1. Welcome, then "Connect to your shop server": enter server URL (with a reachability check and clear error), or scan a QR if provided.

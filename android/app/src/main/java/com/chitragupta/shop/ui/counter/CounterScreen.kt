@@ -285,7 +285,7 @@ private fun PaySheet(p: Sheet.Pay, mock: Boolean, vm: CounterViewModel) {
     Text("₹${p.order.total}", style = MaterialTheme.typography.displayMedium)
     p.qr?.let { UpiQr(it, Modifier.fillMaxWidth(0.7f)) }
     StatusChip("Waiting for payment", Tone.Warning)
-    Text("Scan with Paytm or any UPI app", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text("Scan with any UPI app", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     if (mock) ChitraguptaButton("Simulate payment (demo)", vm::mockPay, Modifier.fillMaxWidth(), kind = ButtonKind.Secondary)
     Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
         ChitraguptaButton("Edit order", vm::cancelPayment, Modifier.weight(1f), kind = ButtonKind.Secondary)

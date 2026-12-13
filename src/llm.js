@@ -1,6 +1,7 @@
 // Small general-purpose LLM call for the owner copilot. Same providers as the order parser; throws if none is reachable
 // (the caller then falls back to the rules answerer).
 import { chat, sarvamEnabled } from "./sarvam.js";
+import { groq } from "./groq.js";
 import { llmGate } from "./limiter.js";
 import { allowed, track } from "./usage.js";
 const clean = (s) => (s || "").replace(/<think>[\s\S]*?<\/think>/g, "").replace(/\*\*|__|`|^#+\s*/gm, "").replace(/\s+\n/g, "\n").trim();
@@ -19,9 +20,7 @@ async function askRaw(system, user, maxTokens) {
     if (!r.ok) throw new Error("llama " + r.status); return clean((await r.json()).content);
   }
   if (p === "groq") {
-    const r = await fetch((process.env.GROQ_URL || "https://api.groq.com/openai/v1") + "/chat/completions", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + process.env.GROQ_API_KEY }, signal: AbortSignal.timeout(+process.env.LLM_TIMEOUT_MS || 15000),
-      body: JSON.stringify({ model: process.env.GROQ_MODEL || "openai/gpt-oss-20b", temperature: 0.2, max_tokens: maxTokens + 400, reasoning_effort: "low", messages: [{ role: "system", content: system }, { role: "user", content: user }] }) });
-    if (!r.ok) throw new Error("groq " + r.status); return clean((await r.json()).choices[0].message.content);
+    return clean((await groq((model) => ({ temperature: 0.2, max_tokens: maxTokens + 400, reasoning_effort: model.startsWith("openai/") ? "low" : "none", messages: [{ role: "system", content: system }, { role: "user", content: user }] }), { each: 8000, total: +process.env.LLM_TIMEOUT_MS || 15000 })).text);
   }
   if (p === "ollama") {
     const r = await fetch((process.env.OLLAMA_URL || "http://localhost:11434") + "/api/chat", { method: "POST", headers: { "Content-Type": "application/json" }, signal: AbortSignal.timeout(30000),

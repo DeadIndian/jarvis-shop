@@ -11,7 +11,7 @@ Built for the Scaler x Wispr hackathon. Repo folder is `jarvis-shop`; package na
 
 | Piece | Where | Notes |
 |---|---|---|
-| Server | `server.js` (about 360 lines) + `src/*.js` | Plain Node `http`, one process serves many shops. File-based storage, no database. |
+| Server | `server.js` (about 360 lines) + `src/*.js` | Plain Node `http`, one process serves many shops. Postgres through `pg` (`src/db.js`), embedded PGlite when `DATABASE_URL` is unset. |
 | Web app | `web/` | React + TypeScript + Vite. Built into `web/dist`, served by the server. Pages: Onboarding, Counter, Kitchen, Owner, Admin. |
 | Android app | `android/` | Kotlin + Compose, separate from the server. Same API. `docs/ANDROID_*` hold the design spec and rewrite plan. |
 | Phone agent | `src/voice.js`, `src/telephony.js` | Exotel Voicebot streams 8 kHz audio over a WebSocket; the agent answers and takes orders. |
@@ -19,12 +19,17 @@ Built for the Scaler x Wispr hackathon. Repo folder is `jarvis-shop`; package na
 | Deploy | `Dockerfile`, `docker-compose.yml`, `deploy/` | `deploy/laptop.sh` runs or cuts over shop.golla.in from the laptop. |
 | Tests | `test/*.test.js` | Plain `node:assert` scripts. `npm test` runs them all after `node --check server.js`. |
 
+## Data
+
+Postgres holds shops, users, sessions, each shop's settings document, orders, order items, payments (`transactions`, one per paid order, never rewritten) and the staff activity trail (`audit`). Shops from the earlier JSON files are imported on first start and the files are left in place; they stop being updated after that. Shops and their state are held in memory and written behind (`saveState` / `settled`), so one server process owns a database, and the server awaits `ready()` before it listens. Owners read the records at Owner → History (`src/history.js`).
+
 ## How a request flows
 
-1. A device joins with a **shop code** (counter, kitchen) or code + **owner PIN** (owner) and gets an HMAC-signed stateless token (`src/tenants.js`). It sends `Authorization: Bearer <token>`.
+1. A person signs in with **shop code + username + password** (`/api/login`), or a shared device joins with the code (counter, kitchen, only while the shop allows it) or code + **owner PIN** (`/api/join`). Either way it gets a random session token, stored hashed and revocable (`src/auth.js`), and sends `Authorization: Bearer <token>`. Roles (owner, manager, counter, kitchen) map to permissions per route in `src/rbac.js`; an unlisted route is owner-only.
 2. `gateway()` in `server.js` resolves the shop and runs the handler inside `runIn(tenant, ...)` (`src/tenant.js`, `AsyncLocalStorage`).
 3. State modules (`orders`, `kitchen`, `insights`, `parser`, `pay`) read `menu`, `orders`, `soldOut` and `kitchenState` through proxies that resolve to the current shop. This is why one process can hold many shops without mixing data.
 4. Voice turn: browser records 16 kHz mono WAV, `POST /api/turn`, Sarvam STT (translate mode, so text comes back in English), `parser.js` turns it into `{items, remove, checkout, clear}`, replies come from fixed templates in `phrases.js` and Sarvam TTS (cached).
+   Live voice on the web counter and the customer page goes through `src/talk.js`: the draft cart is kept on the server with a revision number, "that's all" reads it back, and only a "yes" to that exact revision, heard to the end, sends the order, once. `payWhen` decides the rest as for a tapped order: `after` = ticket now, `before` = payment first, then the ticket. `web/src/lib/talk.ts` is the client half. The Android app sends no draft id and keeps the older `/api/turn` behaviour.
 5. Order lifecycle (`src/orders.js`): `awaiting_payment` then `cooking` then `ready` then `delivered` (or `cancelled`). Shops pick payment timing: `before` (pay first, kitchen starts after payment) or `after` (kirana: slip goes to the team immediately, billed when packed). Pickup is by a 4-digit code.
 6. Live updates to the web apps go over SSE (`/api/events`).
 
@@ -36,7 +41,7 @@ Prices always come from the shop's menu (`profiles/*.json`), never from a model.
 |---|---|
 | `orders.js` | Order state machine, FIFO pickup matching, shop profiles, the `tenants` map, persistence calls |
 | `kitchen.js` | Chef scheduler: station mode (task = one dish line) or order mode; transfer and help-with-anything rules |
-| `parser.js` | Text to order. Providers via `PARSER`: groq, llama, ollama, sarvam, rules. Always falls back to rules |
+| `parser.js`, `agent/` | Text and cart to cart changes: shortcut, model (strict JSON, backup model), checks, apply. Offline rules fallback. See `docs/AGENT.md` |
 | `llm.js`, `limiter.js` | Owner copilot call; concurrency gate with a bounded queue (fail fast, fall back) |
 | `sarvam.js` | Sarvam STT and TTS, TTS cache |
 | `insights.js` | Owner facts, suggestions, spoken briefing, rules-based answerer. All numbers computed here |

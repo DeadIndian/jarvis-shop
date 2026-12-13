@@ -14,12 +14,6 @@
   "setup": "Kitchen setup"
  },
  "parserRole": "tiffin shop order",
- "examples": [
-  "\"one masala dosa and two filter coffee\" -> {\"items\":{\"masala_dosa\":{\"q\":1,\"note\":\"\"},\"filter_coffee\":{\"q\":2,\"note\":\"\"}},\"remove\":{},\"checkout\":false,\"clear\":false}",
-  "\"दो इडली एक वड़ा, बस\" -> {\"items\":{\"idli\":{\"q\":2,\"note\":\"\"},\"medu_vada\":{\"q\":1,\"note\":\"\"}},\"remove\":{},\"checkout\":true,\"clear\":false}",
-  "\"ఒక పెసరట్టు, ఒక టీ, చట్నీ ఎక్కువ\" -> {\"items\":{\"pesarattu\":{\"q\":1,\"note\":\"extra chutney\"},\"chai\":{\"q\":1,\"note\":\"\"}},\"remove\":{},\"checkout\":false,\"clear\":false}",
-  "\"remove the vada\" -> {\"items\":{},\"remove\":{\"medu_vada\":1},\"checkout\":false,\"clear\":false}"
- ],
  "items": [
   {
    "id": "idli",

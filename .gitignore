@@ -29,6 +29,7 @@ android/local.properties
 android/*.apk
 web/node_modules/
 web/dist/
+web/public/vad/
 
 # laptop deployment: snapshot of Arena 21 secrets and data. Never commit.
 deploy/arena21/

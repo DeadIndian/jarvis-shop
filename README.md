@@ -214,9 +214,13 @@ Each run writes fresh orders, dated up to today, into `demo-data/` or `demo-kira
 `data/` folder is not touched.
 
 ### Data storage
-Shops, staff accounts, orders, payments and the activity trail are stored in SQLite, in `data/chitragupta.db` (in Docker,
-the `shopdata` volume). It uses Node's built-in `node:sqlite`, so there is no database server to run. See
-[docs/SCALING.md](docs/SCALING.md).
+Shops, staff accounts, orders, payments and the activity trail are stored in Postgres. `docker compose up` starts one for
+you. Elsewhere, set `DATABASE_URL`; without it, local development and tests use an embedded Postgres in `data/pg` (a
+development dependency, so it is not there after `npm ci --omit=dev`). The server holds shop state in memory and writes it
+behind, so run one server per database. See [docs/SCALING.md](docs/SCALING.md).
+
+Sign-in is built in, with no outside service: passwords are stored as salted scrypt hashes, and each sign-in gets a random
+session token, stored only as a hash, that can be revoked.
 
 ## Accounts and roles
 

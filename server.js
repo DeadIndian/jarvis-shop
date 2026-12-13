@@ -9,7 +9,7 @@ import { wavDuration } from "./src/audio.js";
 import { createQr, verifyPaid, isMock, isEmail, isRazorpay, payMode, checkoutInfo, payUrl } from "./src/pay.js";
 import { startMailWatcher } from "./src/bankmail.js";
 import { runIn, isMulti, cur } from "./src/tenant.js";
-import { loadState, saveState } from "./src/store.js";
+import { loadState, saveState, ready, settled } from "./src/store.js";
 import { audit } from "./src/db.js";
 import { can, permissionsOf } from "./src/rbac.js";
 import { asActor } from "./src/actor.js";
@@ -61,7 +61,7 @@ const KITCHEN_LANG = process.env.KITCHEN_LANG || "en-IN";
 // live updates (SSE) are scoped to ONE shop: each shop state owns its own set of connected devices
 const emitTo = (t, type, data = {}) => { const m = `data: ${JSON.stringify({ type, ...data })}\n\n`; for (const c of t.clients) c.write(m); };
 const emit = (type, data = {}) => emitTo(cur(), type, data);
-setInterval(() => { for (const t of tenants.values()) for (const c of t.clients) if (c.sessionId && !auth.sessionAlive(c.sessionId)) c.end(); else c.write(": ping\n\n"); }, 20000).unref();   // a signed-out or disabled device stops getting updates
+setInterval(() => { for (const t of tenants.values()) for (const c of t.clients) if (!c.sessionId) c.write(": ping\n\n"); else auth.sessionAlive(c.sessionId).then((ok) => (ok ? c.write(": ping\n\n") : c.end())).catch(() => {}); }, 20000).unref();   // a signed-out or disabled device stops getting updates
 // Counter speaker announces "order N is ready" in the customer's language whenever an order completes (from any path).
 const wire = (t) => { t.hooks.ready = (o) => notifyReady(o) || emitTo(t, "ready", { number: o.number, lang: o.lang, text: t.menu.payWhen === "after" || o.payLater ? say(o.lang).readyPay(o.number) : say(o.lang).ready(o.number) }); };
 // Run the scheduler and speak each new task on that chef's own device (SSE event addressed by chefId).
@@ -489,17 +489,17 @@ async function gateway(req, res) {
     let tenant, role = "owner", who = null;
     if (isMulti()) {
       const device = String(req.headers["user-agent"] || "");
-      const signedIn = (shop, role, user) => ({ token: auth.startSession(shop.id, role, { userId: user?.id, device, days: role === "owner" || role === "manager" ? 30 : 90 }), role, permissions: permissionsOf(role), user: user ? { name: user.name, username: user.username } : null });
+      const signedIn = async (shop, role, user) => ({ token: await auth.startSession(shop.id, role, { userId: user?.id, device, days: role === "owner" || role === "manager" ? 30 : 90 }), role, permissions: permissionsOf(role), user: user ? { name: user.name, username: user.username } : null });
       if (req.method === "POST" && p === "/api/shops") {                               // create a shop, with the owner's own account when a username is given
         const b = JSON.parse((await body(req)).toString() || "{}");
         if (process.env.SIGNUP_KEY && b.key !== process.env.SIGNUP_KEY) return json(res, 403, { error: "signups need an invite key" });
         if (!signupAllowed(clientIp(req))) return json(res, 429, { error: "too many signups from this address, try later" });
         const account = b.username ? { username: b.username, name: b.ownerName, password: b.password, role: "owner" } : null;
         let shop, user = null;
-        try { if (account) auth.checkAccount(account); shop = await createShop(b, undefined, { quickJoin: !account }); if (account) { user = await auth.createUser(shop.id, account); auth.signedIn(user.id); } }
+        try { if (account) auth.checkAccount(account); shop = await createShop(b, undefined, { quickJoin: !account }); if (account) { user = await auth.createUser(shop.id, account); await auth.signedIn(user.id); } }
         catch (e) { return json(res, 400, { error: e.message }); }
         audit(shop.id, user ? { userId: user.id, name: user.name, role: "owner" } : null, "shop.created", shop.name);
-        return json(res, 200, { shop: publicShop(shop), ...signedIn(shop, "owner", user) });
+        return json(res, 200, { shop: publicShop(shop), ...(await signedIn(shop, "owner", user)) });
       }
       if (req.method === "POST" && p === "/api/login") {                               // a person signs in with shop code + username + password
         const b = JSON.parse((await body(req)).toString() || "{}"), key = "login:" + clientIp(req) + ":" + String(b.code || "").toUpperCase() + ":" + String(b.username || "").toLowerCase();
@@ -507,7 +507,7 @@ async function gateway(req, res) {
         const shop = shopByCode(b.code), user = await auth.checkPassword(shop?.id || "", b.username, String(b.password || ""));
         if (!shop || !user) { failed(key); if (shop) audit(shop.id, null, "signin.failed", String(b.username || "")); return json(res, 403, { error: "wrong shop code, username or password" }); }
         cleared(key); audit(shop.id, { userId: user.id, name: user.name, role: user.role }, "signin");
-        return json(res, 200, { ...signedIn(shop, user.role, user), shop: { name: shop.name, profile: shop.profile } });
+        return json(res, 200, { ...(await signedIn(shop, user.role, user)), shop: { name: shop.name, profile: shop.profile } });
       }
       if (req.method === "POST" && p === "/api/join") {                                // shared device: shop code (+ owner PIN for the owner screen)
         const b = JSON.parse((await body(req)).toString() || "{}"), key = clientIp(req) + ":" + String(b.code || "").toUpperCase();
@@ -515,7 +515,7 @@ async function gateway(req, res) {
         const shop = shopByCode(b.code);
         if (!shop || !["owner", "counter", "kitchen"].includes(b.role) || (b.role === "owner" && !(await pinOkFor(shop, b.pin)))) { failed(key); return json(res, 403, { error: !shop ? "unknown shop code" : "wrong PIN" }); }
         if (b.role !== "owner" && !shop.quickJoin) return json(res, 403, { error: "this shop needs a staff sign-in. Ask the owner for your username and password." });
-        cleared(key); const who = signedIn(shop, b.role, null); audit(shop.id, { name: b.role === "owner" ? "Owner (PIN)" : `Shared ${b.role} device`, role: b.role }, "device.joined", b.role);
+        cleared(key); const who = await signedIn(shop, b.role, null); audit(shop.id, { name: b.role === "owner" ? "Owner (PIN)" : `Shared ${b.role} device`, role: b.role }, "device.joined", b.role);
         return json(res, 200, { ...who, shop: { name: shop.name, profile: shop.profile } });
       }
       if (p.startsWith("/api/admin/")) {                                               // platform operator view
@@ -523,7 +523,7 @@ async function gateway(req, res) {
         if (p === "/api/admin/shops") return json(res, 200, { shops: listShops().map((s) => ({ ...publicShop(s), ...summary(s.id) })), loaded: tenants.size });
         return json(res, 404, { error: "not found" });
       }
-      const header = req.headers.authorization || ""; who = auth.session(header.startsWith("Bearer ") ? header.slice(7) : url.searchParams.get("t"));
+      const header = req.headers.authorization || ""; who = await auth.session(header.startsWith("Bearer ") ? header.slice(7) : url.searchParams.get("t"));
       if (!who) return json(res, 401, { error: "please sign in" });
       if (!can(who.role, req.method, p)) return json(res, 403, { error: "your role cannot do that" });
       const meta = getShop(who.shop); if (!meta) return json(res, 401, { error: "shop no longer exists" });
@@ -539,6 +539,7 @@ async function gateway(req, res) {
     console.error(e); if (!res.headersSent) json(res, 500, { error: e.message });
   }
 }
+await ready();                                            // connect to the database and read the shops before anything uses them
 // first start with DEMO_SHOP on: create the test shop and give it sample orders
 if (demoOn()) { const shop = await ensureDemoShop(); if (shop) saveState(shop.id, sampleState(shop.profile)); console.log(`Test shop ready: code ${DEMO.code}, owner PIN ${DEMO.pin}`); }
 const server = http.createServer(gateway);
@@ -581,4 +582,6 @@ if (isMulti()) for (const s of listShops()) if (loadState(s.id)?.orders?.some((o
 
 function pricedView(cart) { const p = priceCart(cart); return { lines: p.lines, total: p.total }; }
 
-for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, () => { flushAll(); process.exit(0); });
+for (const sig of ["SIGINT", "SIGTERM"]) process.on(sig, async () => {   // write what is still in memory, but never hang on a database that is down
+  server.close(); flushAll(); await Promise.race([settled().catch((e) => console.error("could not save before stopping:", e.message)), new Promise((r) => setTimeout(r, 5000))]); process.exit(0);
+});

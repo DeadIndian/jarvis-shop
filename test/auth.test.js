@@ -6,10 +6,12 @@ const { scryptSync } = await import("node:crypto");
 writeFileSync(join(dir, "tenants.json"), JSON.stringify({ shops: { s_old: { id: "s_old", name: "Old Canteen", profile: "canteen", code: "OLD234", salt: "ab", pinHash: scryptSync("1111", "ab", 32).toString("hex"), createdAt: 1 } } }));
 writeFileSync(join(dir, "tenants", "s_old.json"), JSON.stringify({ orders: [{ id: "ORD101", number: 101, status: "delivered", total: 40, lines: [{ id: "chai", name: "Chai", qty: 2, price: 20 }], createdAt: 1000, paidAt: 2000 }], shop: "canteen" }));
 
+// runs on the embedded Postgres; give two EMPTY databases in these variables to run it against a real server
+const db = (name) => (process.env[name] ? { DATABASE_URL: process.env[name] } : {});
 const port = 3900 + Math.floor(Math.random() * 90), base = `http://127.0.0.1:${port}`;
-const srv = spawn(process.execPath, ["server.js"], { env: { PATH: process.env.PATH, DATA_DIR: dir, TENANCY: "multi", PORT: String(port), PAYMENT_MODE: "mock" }, stdio: "ignore" });
+const srv = spawn(process.execPath, ["server.js"], { env: { PATH: process.env.PATH, DATA_DIR: dir, TENANCY: "multi", PORT: String(port), PAYMENT_MODE: "mock", ...db("TEST_DATABASE_URL") }, stdio: ["ignore", "ignore", "inherit"] });
 process.on("exit", () => srv.kill());
-for (let i = 0; ; i++) { try { await fetch(base + "/api/health"); break; } catch { if (i > 100) throw new Error("server did not start"); await new Promise((r) => setTimeout(r, 50)); } }
+for (let i = 0; ; i++) { try { await fetch(base + "/api/health"); break; } catch { if (i > 400) throw new Error("server did not start"); await new Promise((r) => setTimeout(r, 50)); } }
 const call = async (method, path, token, b) => { const r = await fetch(base + path, { method, headers: { ...(token ? { Authorization: "Bearer " + token } : {}), "Content-Type": "application/json" }, body: b ? JSON.stringify(b) : undefined }); const text = await r.text(); let data; try { data = JSON.parse(text); } catch { data = text; } return { status: r.status, data }; };
 const get = (p, t) => call("GET", p, t), post = (p, t, b = {}) => call("POST", p, t, b);
 
@@ -60,12 +62,13 @@ const me = (await get("/api/staff", owner)).data.me; assert.equal((await post(`/
 assert.equal((await get("/api/history", pinOwner)).data.orders.length, 1);
 assert.equal((await post(`/api/staff/${ids.manager}`, pinOwner, { active: false })).status, 400);
 // ---- the public test shop cannot be locked by a visitor
-srv.kill();
-const demo = spawn(process.execPath, ["server.js"], { env: { PATH: process.env.PATH, DATA_DIR: mkdtempSync(join(tmpdir(), "chitragupta-demo-")), TENANCY: "multi", PORT: String(port), DEMO_SHOP: "1" }, stdio: "ignore" });
+const stopped = new Promise((r) => srv.once("exit", r)); srv.kill(); await stopped;   // it saves before it exits
+const demo = spawn(process.execPath, ["server.js"], { env: { PATH: process.env.PATH, DATA_DIR: mkdtempSync(join(tmpdir(), "chitragupta-demo-")), TENANCY: "multi", PORT: String(port), DEMO_SHOP: "1", ...db("TEST_DATABASE_URL_DEMO") }, stdio: ["ignore", "ignore", "inherit"] });
 process.on("exit", () => demo.kill());
-for (let i = 0; ; i++) { try { await fetch(base + "/api/health"); break; } catch { if (i > 100) throw new Error("server did not start"); await new Promise((r) => setTimeout(r, 50)); } }
+for (let i = 0; ; i++) { try { await fetch(base + "/api/health"); break; } catch { if (i > 400) throw new Error("server did not start"); await new Promise((r) => setTimeout(r, 50)); } }
 const visitor = (await post("/api/join", null, { code: "ZQ8N3B", role: "owner", pin: "123456" })).data.token;
 assert.equal((await post("/api/security/quick-join", visitor, { on: false })).status, 403);
 assert.equal((await post("/api/staff", visitor, { username: "x1x", name: "Xx", password: "password-x", role: "owner" })).status, 403);
 assert.deepEqual((await get("/api/security", visitor)).data.sessions, []);
+assert.ok((await get("/api/history", visitor)).data.summary.orders > 100, "the sample orders, with their fractional times, are saved");
 demo.kill(); console.log("auth ok");

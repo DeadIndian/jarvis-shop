@@ -11,7 +11,7 @@ Built for the Scaler x Wispr hackathon. Repo folder is `jarvis-shop`; package na
 
 | Piece | Where | Notes |
 |---|---|---|
-| Server | `server.js` (about 360 lines) + `src/*.js` | Plain Node `http`, one process serves many shops. SQLite database through `node:sqlite` (`src/db.js`). |
+| Server | `server.js` (about 360 lines) + `src/*.js` | Plain Node `http`, one process serves many shops. Postgres through `pg` (`src/db.js`), embedded PGlite when `DATABASE_URL` is unset. |
 | Web app | `web/` | React + TypeScript + Vite. Built into `web/dist`, served by the server. Pages: Onboarding, Counter, Kitchen, Owner, Admin. |
 | Android app | `android/` | Kotlin + Compose, separate from the server. Same API. `docs/ANDROID_*` hold the design spec and rewrite plan. |
 | Phone agent | `src/voice.js`, `src/telephony.js` | Exotel Voicebot streams 8 kHz audio over a WebSocket; the agent answers and takes orders. |
@@ -21,7 +21,7 @@ Built for the Scaler x Wispr hackathon. Repo folder is `jarvis-shop`; package na
 
 ## Data
 
-`data/chitragupta.db` holds shops, users, sessions, each shop's settings document, orders, order items, payments (`transactions`, one per paid order, never rewritten) and the staff activity trail (`audit`). Shops from the earlier JSON files are imported on first use and the files are left in place; they stop being updated after that. Owners read the records at Owner → History (`src/history.js`).
+Postgres holds shops, users, sessions, each shop's settings document, orders, order items, payments (`transactions`, one per paid order, never rewritten) and the staff activity trail (`audit`). Shops from the earlier JSON files are imported on first start and the files are left in place; they stop being updated after that. Shops and their state are held in memory and written behind (`saveState` / `settled`), so one server process owns a database, and the server awaits `ready()` before it listens. Owners read the records at Owner → History (`src/history.js`).
 
 ## How a request flows
 

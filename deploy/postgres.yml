@@ -1,0 +1,22 @@
+# The database for a server that runs the app directly (Arena 21): Postgres in Docker, reachable from this machine only.
+#   put POSTGRES_PASSWORD=... and DATABASE_URL=postgres://chitragupta:<that password>@127.0.0.1:5434/chitragupta in .env
+#   docker compose --env-file .env -f deploy/postgres.yml up -d
+name: chitragupta-db
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: chitragupta
+      POSTGRES_DB: chitragupta
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chitragupta -d chitragupta"]
+      interval: 5s
+      retries: 20
+volumes:
+  pgdata:

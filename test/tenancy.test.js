@@ -12,9 +12,9 @@ const a = await T.createShop({ name: "Ravi Kirana", profile: "kirana", pin: "432
 assert.notEqual(a.code, b.code); assert.equal(T.shopByCode(a.code.toLowerCase()).id, a.id);
 assert.equal(await T.pinOkFor(a, "4321"), true); assert.equal(await T.pinOkFor(a, "0000"), false); assert.ok(!JSON.stringify(T.publicShop(a)).includes(a.pinHash));
 const A0 = await import("../src/auth.js");
-const tok = A0.startSession(a.id, "counter"), who = A0.session(tok); assert.equal(who.shop, a.id); assert.equal(who.role, "counter");
-assert.equal(A0.session(tok.slice(0, -2) + "xx"), null, "tampered"); assert.equal(A0.session(A0.startSession(a.id, "counter", { days: -1 })), null, "expired");
-assert.ok(A0.endSession(a.id, who.id)); assert.equal(A0.session(tok), null, "signed out");
+const tok = await A0.startSession(a.id, "counter"), who = await A0.session(tok); assert.equal(who.shop, a.id); assert.equal(who.role, "counter");
+assert.equal(await A0.session(tok.slice(0, -2) + "xx"), null, "tampered"); assert.equal(await A0.session(await A0.startSession(a.id, "counter", { days: -1 })), null, "expired");
+assert.ok(await A0.endSession(a.id, who.id)); assert.equal(await A0.session(tok), null, "signed out");
 assert.ok(T.can("owner", "POST", "/api/catalog")); assert.ok(!T.can("counter", "GET", "/api/insights")); assert.ok(T.can("counter", "POST", "/api/turn")); assert.ok(!T.can("counter", "POST", "/api/ready"));
 assert.ok(T.can("kitchen", "POST", "/api/ready")); assert.ok(!T.can("kitchen", "POST", "/api/catalog")); assert.ok(!T.can("kitchen", "GET", "/api/kitchen/config")); assert.ok(T.can("kitchen", "POST", "/api/order/ORD101/cash"));
 const k = "1.2.3.4:" + a.code; for (let i = 0; i < 5; i++) T.failed(k); assert.equal(T.locked(k), true); T.cleared(k); assert.equal(T.locked(k), false);

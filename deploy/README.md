@@ -50,7 +50,12 @@ ssh dead@arena21 'cd /home/dead/chitragupta && git pull --ff-only && npm ci --om
   && kill -TERM $(systemctl show chitragupta -p MainPID --value)'
 ```
 
-The database is `data/chitragupta.db` (with `-wal` and `-shm` beside it while running), so back up the whole `data/` folder.
+The database is Postgres in Docker (`deploy/postgres.yml`, port 5434 on this machine only). Once, before the first start
+with it: add `POSTGRES_PASSWORD` and `DATABASE_URL` to `.env` (the file says how), then
+`docker compose --env-file .env -f deploy/postgres.yml up -d`. The first start imports the JSON files from `data/`.
+
+Back up both the database and `data/` (it keeps the signing key):
+`docker compose --env-file .env -f deploy/postgres.yml exec -T db pg_dump -U chitragupta chitragupta > backup.sql`.
 Rolling back to a commit from before the database reads the old JSON files, which hold nothing newer than the upgrade.
 
 systemd restarts the service by itself (no sudo needed); the `kill` flushes shop data first. `web/dist/` is built on Arena 21

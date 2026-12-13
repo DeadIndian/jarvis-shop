@@ -3,14 +3,13 @@
 import { randomBytes, createHmac, scrypt, timingSafeEqual } from "node:crypto";
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { db, dataDir, closeDb } from "./db.js";
+import { exec, dataDir, closeDb, shopRows } from "./db.js";
 import { profiles } from "./orders.js";
 import { isMulti } from "./tenant.js";
 
 export { ROLES, can } from "./rbac.js";
-export const resetRegistry = () => { closeDb(); secret = null; };
+export const resetRegistry = async () => { await closeDb(); secret = null; };
 
-const shopRow = (s) => s && { id: s.id, code: s.code, name: s.name, profile: s.profile, salt: s.salt, pinHash: s.pin_hash, plan: JSON.parse(s.plan), quickJoin: !!s.quick_join, createdAt: s.created_at };
 const ALPHA = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 const newCode = () => { let c; do { c = Array.from(randomBytes(6), (b) => ALPHA[b % ALPHA.length]).join(""); } while (shopByCode(c)); return c; };
 const hashPin = (pin, salt) => new Promise((ok, no) => scrypt(String(pin), salt, 32, (e, k) => (e ? no(e) : ok(k.toString("hex")))));   // async: hashing must not block the event loop for other shops
@@ -21,8 +20,9 @@ export async function createShop({ name, profile, pin }, code, { quickJoin = tru
   if (!profiles[profile]) throw new Error("unknown shop type");
   if (!/^\d{4,6}$/.test(String(pin || ""))) throw new Error("owner PIN must be 4-6 digits");
   const id = "s_" + randomBytes(5).toString("hex"), salt = randomBytes(8).toString("hex"), pinHash = await hashPin(pin, salt);
-  db().prepare("INSERT INTO shops (id, code, name, profile, salt, pin_hash, quick_join, created_at) VALUES (?,?,?,?,?,?,?,?)").run(id, code || newCode(), name, profile, salt, pinHash, quickJoin ? 1 : 0, Date.now());
-  return getShop(id);
+  const shop = { id, code: code || newCode(), name, profile, salt, pinHash, plan: {}, quickJoin, createdAt: Date.now() };
+  await exec("INSERT INTO shops (id, code, name, profile, salt, pin_hash, quick_join, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)", [id, shop.code, name, profile, salt, pinHash, quickJoin, shop.createdAt]);
+  shopRows.set(id, shop); return shop;
 }
 
 // ---- test shop: a published code and owner PIN, so anyone can try an install without signing up (only when DEMO_SHOP is on)
@@ -31,10 +31,10 @@ export const demoOn = () => isMulti() && /^(1|true|yes|on)$/i.test(process.env.D
 /** Creates the test shop once. Returns it when newly created, null when it already exists. */
 export const ensureDemoShop = async () => (shopByCode(DEMO.code) ? null : createShop(DEMO, DEMO.code));
 
-export const getShop = (id) => shopRow(db().prepare("SELECT * FROM shops WHERE id = ?").get(String(id))) || null;
-export const shopByCode = (code) => shopRow(db().prepare("SELECT * FROM shops WHERE code = ?").get(String(code || "").trim().toUpperCase())) || null;
-export const listShops = () => db().prepare("SELECT * FROM shops ORDER BY created_at").all().map(shopRow);
-export const setQuickJoin = (id, on) => db().prepare("UPDATE shops SET quick_join = ? WHERE id = ?").run(on ? 1 : 0, id);
+export const getShop = (id) => shopRows.get(String(id)) || null;
+export const shopByCode = (code) => { const c = String(code || "").trim().toUpperCase(); return [...shopRows.values()].find((s) => s.code === c) || null; };
+export const listShops = () => [...shopRows.values()];
+export async function setQuickJoin(id, on) { await exec("UPDATE shops SET quick_join = $1 WHERE id = $2", [!!on, id]); const s = getShop(id); if (s) s.quickJoin = !!on; }
 export const pinOkFor = async (shop, pin) => { try { return timingSafeEqual(Buffer.from(await hashPin(pin, shop.salt), "hex"), Buffer.from(shop.pinHash, "hex")); } catch { return false; } };
 export const publicShop = (s) => ({ id: s.id, name: s.name, profile: s.profile, code: s.code, createdAt: s.createdAt });
 

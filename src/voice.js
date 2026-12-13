@@ -7,9 +7,9 @@ import { stt, tts, sarvamEnabled } from "./sarvam.js";
 import { Endpointer, pcm8kToWav16k, wavTo8kPcm, parsePickup, parsePickupDetailed, fmtClock, PHONE_RATE } from "./telephony.js";
 import { runIn } from "./tenant.js";
 import { allowed, track } from "./usage.js";
-import { menu, priceCart, createOrder, isOut, persist, holdForPickup, cancelOrder, startWork } from "./orders.js";
+import { menu, priceCart, createOrder, isOut, persist, holdForPickup, startWork } from "./orders.js";
 import { payToken } from "./tenants.js";
-import { sendSms, smsProvider } from "./sms.js";
+import { canWhatsApp, sendPayMessage } from "./whatsapp.js";
 import { parse, applyTurn, notices } from "./parser.js";
 import { say } from "./phrases.js";
 import { lineText, unitPrice } from "./units.js";
@@ -165,14 +165,11 @@ async function priceSpoken(text) {
 }
 /** True when the caller named more things than we matched (e.g. an item that is not on the menu). */
 const missed = (text, priced) => text.split(/,|\band\b|\baur\b|\bplus\b|और/i).filter((x) => /[a-z\u0900-\u0DFF]{3,}/i.test(x)).length > priced.lines.length;
-/** Caller number as the digits SMS gateways expect (+91XXXXXXXXXX), or null when it does not look like an Indian mobile. */
+/** Caller number as +91XXXXXXXXXX, or null when it does not look like an Indian mobile. */
 export function toMobile(s) {
   let d = String(s || "").replace(/\D/g, ""); if (d.length === 12 && d.startsWith("91")) d = d.slice(2); else if (d.length === 11 && d.startsWith("0")) d = d.slice(1);
   return /^[6-9]\d{9}$/.test(d) ? "+91" + d : null;
 }
-/** A pay-first shop texts callers a payment link once it can really send one (a provider and a public address). Until then they
- *  pay at pickup, so that no order waits for a text that never arrives. PHONE_PAY=link or =counter decides it either way. */
-const textsPayLink = () => (process.env.PHONE_PAY ? process.env.PHONE_PAY === "link" : smsProvider() !== "mock" && !!process.env.PUBLIC_URL);
 const summary = (priced) => `${priced.lines.map((l) => lineText(l, true)).join(", ")}. Total ${priced.total} rupees.`;
 
 export async function handlePhoneTool(req, res, hooks) {
@@ -214,25 +211,25 @@ export async function handlePhoneTool(req, res, hooks) {
             : `I need to know when the caller will collect it. ${ask}`;
           return send(200, { ok: false, needs: "pickup_time", reason: why, message });
         }
-        const payFirst = menu.payWhen === "before" && textsPayLink(); let mobile = null;
-        if (payFirst) { mobile = toMobile(input.pay_phone) || toMobile(input.caller);
-          if (!mobile) return send(200, { ok: false, needs: "phone_number", message: "I could not get a valid mobile number to send the payment link to. Ask the caller to say their 10 digit mobile number, then try again. Nothing is booked yet." }); }
+        // A pay-first shop takes the money before cooking if it can put the link in the caller's WhatsApp; if not, they pay at pickup.
+        const mobile = toMobile(input.pay_phone) || toMobile(input.caller);
+        const payFirst = menu.payWhen === "before" && process.env.PHONE_PAY !== "counter" && canWhatsApp(mobile);
         let order; try { order = createOrder(priced.lines.map((l) => ({ id: l.id, qty: l.qty, note: l.note })), "en-IN"); }
         catch (e) { return send(200, { ok: false, message: `Could not book: ${e.message}. Ask the caller what to change.` }); }
         Object.assign(order, { source: "phone", pickupAt: at, caller: (mobile || String(input.caller || "")).slice(0, 20) || null });
-        if (!payFirst) { order.payLater = true; if (order.status === "awaiting_payment") startWork(order); holdForPickup(order, at); }   // phone orders are paid at the counter when collected, even in pay-first shops
-        persist();
         if (input.call_id) { booked.set(String(input.call_id), { number: order.number, at: Date.now() }); if (booked.size > 500) booked.delete(booked.keys().next().value); }
-        if (payFirst) {   // pay first: the kitchen hears about it once the customer pays through the SMS link
-          const link = `${(process.env.PUBLIC_URL || "").replace(/\/$/, "")}/pay/${payToken(tenant.id, order.id)}`;
-          const text = (process.env.SMS_PAY_TEMPLATE || "{shop}: pay Rs {total} to confirm order {number} (pickup {time}): {link}").replace("{shop}", menu.shop).replace("{total}", order.total).replace("{number}", order.number).replace("{time}", fmtClock(at)).replace("{link}", link);
-          const sms = await sendSms(mobile, text, menu.shop);
-          if (!sms.ok) { cancelOrder(order.id); if (input.call_id) booked.delete(String(input.call_id)); log(`order #${order.number} cancelled, SMS failed: ${sms.error}`);
-            return send(200, { ok: false, message: "I could not send the payment link right now, so nothing is booked. Apologise and ask the caller to try again in a few minutes." }); }
-          log(`order #${order.number} reserved for ${fmtClock(at)} (₹${order.total}), payment link sent${sms.mock ? " (mock SMS)" : ""}`);
-          return send(200, { ok: true, order_number: order.number, total: order.total, pickup_time: fmtClock(at), payment: "link_sent",
-            message: `Order number ${order.number} is reserved for ${fmtClock(at)}. ${summary(priced)} A payment link has been sent by SMS to the caller's phone. The order is confirmed only after the caller pays through that link, so ask them to open the SMS and pay now. Do not say it is paid.` });
+        if (payFirst) {   // the kitchen hears about it once the customer pays through the link
+          const link = `${process.env.PUBLIC_URL.replace(/\/$/, "")}/pay/${payToken(tenant.id, order.id)}`;
+          persist();
+          if (await sendPayMessage(mobile, order, `${menu.shop}: pay ₹${order.total} to confirm order #${order.number} (pickup ${fmtClock(at)}).\n${link}`)) {
+            log(`order #${order.number} reserved for ${fmtClock(at)} (₹${order.total}), payment link sent on WhatsApp`);
+            return send(200, { ok: true, order_number: order.number, total: order.total, pickup_time: fmtClock(at), payment: "link_sent",
+              message: `Order number ${order.number} is reserved for ${fmtClock(at)}. ${summary(priced)} A payment link and QR code have been sent to the caller on WhatsApp. The order is confirmed only after the caller pays, so ask them to open WhatsApp and pay now. Do not say it is paid.` });
+          }
         }
+        // phone orders are otherwise paid at the counter when collected, even in pay-first shops
+        order.payLater = true; if (order.status === "awaiting_payment") startWork(order); holdForPickup(order, at);
+        persist();
         hooks.onOrder?.(tenant, order);
         log(`order #${order.number} booked by tool for ${fmtClock(at)} (₹${order.total})`);
         const code = String(order.pin).split("").join(" ");   // spoken digit by digit

@@ -121,6 +121,21 @@ async function sendMenu(to) {
   return sendWhatsApp(to, text);
 }
 
+// ---- reaching someone who did not just write --------------------------------------------------------------------
+// WhatsApp lets a business write freely only for 24 hours after the person's own last message (and the sandbox only to numbers
+// that joined it). Kept in memory: after a restart they have to write again.
+const inbound = new Map(), WINDOW_MS = 24 * 36e5;                   // "whatsapp:+91..." -> when they last wrote
+export const canWhatsApp = (mobile) => whatsappEnabled() && !!publicUrl() && Date.now() - (inbound.get(waAddr(mobile || "")) || 0) < WINDOW_MS;
+
+/** The payment link and QR for an order taken by phone. The order then gets its "paid" and "ready" messages there too. */
+export async function sendPayMessage(mobile, order, text) {
+  const to = waAddr(mobile);
+  if (!(await sendWhatsApp(to, text)).ok) return false;
+  Object.assign(order, { wa: to, waVoice: false }); persist();
+  await sendPayQr(to, order);
+  return true;
+}
+
 // ---- receiving --------------------------------------------------------------------------------------------------
 /** X-Twilio-Signature: HMAC-SHA1 over the public URL followed by the sorted POST fields. */
 export function validSignature(url, params, given) {
@@ -255,6 +270,7 @@ export async function handleWhatsApp(req, res, hooks) {
   const id = f.get("MessageSid"), from = f.get("From");
   if (!from || !id || seen.has(id)) return;
   seen.add(id); if (seen.size > 1000) seen.delete(seen.values().next().value);
+  inbound.delete(from); inbound.set(from, Date.now()); if (inbound.size > 5000) inbound.delete(inbound.keys().next().value);
   const done = (queues.get(from) || Promise.resolve()).then(() => handle(f, hooks))
     .catch((e) => { console.warn("[whatsapp] failed:", e.message); return sendWhatsApp(from, "Sorry, something went wrong. Please send that again."); })
     .finally(() => { if (queues.get(from) === done) queues.delete(from); });

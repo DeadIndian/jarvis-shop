@@ -25,7 +25,6 @@ import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LA
 import { ask, llmProvider } from "./src/llm.js";
 import { parse, applyTurn, notices, changes, primary as parserName } from "./src/parser.js";
 import { fmtClock } from "./src/telephony.js";
-import { recentSms, smsProvider } from "./src/sms.js";
 import { say, replyLang, answerIn } from "./src/phrases.js";
 import { estimateCart, etaAll, etaView, queueSummary, trackView, forecast } from "./src/eta.js";
 import { queue as planQueue } from "./src/plan.js";
@@ -299,7 +298,6 @@ async function app(req, res, url, role, who) {
     }
 
     // owner: this shop's code (to pair more devices), plan limits and today's usage
-    if (url.pathname === "/api/phone/sms") return json(res, 200, { provider: smsProvider(), messages: recentSms(menu.shop) });
     if (url.pathname === "/api/shop-info") { const meta = isMulti() ? getShop(cur().id) : null, selfPath = isMulti() ? (meta?.code ? `/order/${meta.code}` : null) : "/order/-";
       // the customer's order page as a QR, at the address this owner is using
       const origin = url.searchParams.get("origin") || "", selfQr = selfPath && /^https?:\/\/[^\s\/?#]{1,200}$/.test(origin) ? await QRCode.toDataURL(origin + selfPath, { width: 800, margin: 2 }) : null;
@@ -338,7 +336,7 @@ const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const clientIp = (req) => (LOCAL.has(req.socket.remoteAddress) && req.headers["cf-connecting-ip"]) || (process.env.TRUST_PROXY ? String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() : "") || req.socket.remoteAddress || "?";
 const summary = (id) => { const t = tenants.get(id), st = t || loadState(id) || {}, d0 = new Date().setHours(0, 0, 0, 0), list = (t ? t.orders : st.orders) || [], today = list.filter((o) => (o.paidAt || o.createdAt) >= d0 && o.status !== "cancelled");
   return { ordersToday: today.length, revenueToday: today.filter((o) => o.paidAt).reduce((s, o) => s + o.total, 0), ordersTotal: list.length, usage: (t ? t.usage : st.usage) || {}, loaded: !!t }; };
-// ---- pay link (opened from the SMS): no login, the signed token names the shop and the order. PAYMENT_MODE=mock shows a simulated checkout; email shows the UPI QR and waits for the bank's credit mail.
+// ---- pay link (sent on WhatsApp): no login, the signed token names the shop and the order. PAYMENT_MODE=mock shows a simulated checkout; email shows the UPI QR and waits for the bank's credit mail.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const payPage = (res, code, inner) => { res.writeHead(code, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pay for your order</title><style>

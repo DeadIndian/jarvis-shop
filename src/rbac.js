@@ -22,7 +22,7 @@ const ROUTES = [
   ["POST", "/api/deliver", "orders:settle"], ["*", "/api/order/", "orders:settle"],
   ["GET", "/api/history", "history:view"], ["GET", "/api/history.csv", "history:view"], ["GET", "/api/transactions", "history:view"],
   ["GET", "/api/insights", "insights:view"], ["GET", "/api/briefing", "insights:view"], ["POST", "/api/copilot", "insights:view"], ["*", "/api/summary", "insights:view"],
-  ["GET", "/api/shop-info", "insights:view"], ["GET", "/api/phone/sms", "insights:view"],
+  ["GET", "/api/shop-info", "insights:view"],
   ["POST", "/api/catalog", "menu:edit"],
   ["*", "/api/staff", "staff:manage"], ["*", "/api/staff/", "staff:manage"], ["*", "/api/security", "staff:manage"], ["*", "/api/security/", "staff:manage"],
   ["GET", "/api/audit", "audit:view"],

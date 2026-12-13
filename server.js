@@ -127,7 +127,8 @@ async function liveTurn(res, d, b, place, details = counterPlaced) {
   if (r.action === "place" || placedOrder(d)) {
     const out = placedOrder(d) ? { order: placedOrder(d) } : place(d, lang);      // nothing is awaited between the check and the order, so two "yes" cannot both get here
     if (out.order) { order = out.order; const P = say(lang); r = { reply: owesAtPickup(order) ? P.booked(order.number) : order.status !== "awaiting_payment" ? P.paid(order.number, "screen") : order.source === "self" ? P.payNow(order.total) : P.pay(order.total), action: "placed", ask: 0 };
-      try { placed = await details(order); } catch (e) { console.warn(`[pay] ${e.message}`); cancelOrder(order.id); r = { reply: P.payFailed, action: "none", ask: 0 }; } }   // no payment page, no order: they can say yes again else r = { reply: out.error, action: "none", ask: 0 };
+      try { placed = await details(order); } catch (e) { console.warn(`[pay] ${e.message}`); cancelOrder(order.id); r = { reply: P.payFailed, action: "none", ask: 0 }; }   // no payment page, no order: they can say yes again
+    } else r = { reply: out.error, action: "none", ask: 0 };
   }
   t.parse = r.ms || 0; const s = Date.now(), voice = await spoken(r.reply, lang, b.stream); t.tts = Date.now() - s;
   if (b.audio) console.log(`turn: stt ${t.stt} ms, understand ${t.parse} ms, speech ${b.stream ? "streamed" : t.tts + " ms"}`);

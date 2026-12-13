@@ -55,7 +55,7 @@ export function useTalk(o: {
     if (r.placed) { sent.current = true; addTalk({ me: true, text: r.heard }, { text: r.reply }); opt.current.onPlaced(r.placed, r); return false; }
     if (opt.current.closed) return false;
     if (r.lost) { lost(); return true; }
-    if (!r.heard && !r.limited) return true;                                    // only noise
+    if (!r.heard && !r.limited) { lost(); return true; }                        // only noise; say again what it cut off
     addTalk({ me: true, text: r.heard }, { text: r.reply }); spoken.current = r.lang || spoken.current; opt.current.onReply?.(r, before);
     replayed.current = false;
     if (hearing.current || waiting.current > 1) missed.current = true;          // never talk over the customer: this answer is dropped

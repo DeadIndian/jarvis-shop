@@ -17,7 +17,7 @@ export async function groq(request, { each = 4000, total = 9000 } = {}) {
     const name = `groq key ${i + 1} ${model}`;               // keys are never written to the log, only their place in the list
     try {
       const r = await fetch(URL(), { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + key }, body: JSON.stringify({ model, ...request(model) }), signal: AbortSignal.timeout(Math.min(each, left)) });
-      if (r.ok) return { text: (await r.json()).choices[0].message.content, model };
+      if (r.ok) { const message = (await r.json()).choices[0].message; return { text: message.content, message, model }; }
       last = new Error(`${name} ${r.status}`);
       if (r.status === 429) rest(id, Number(r.headers?.get?.("retry-after")) || 5);
       else if (r.status === 401 || r.status === 403) rest(key, 600);          // a wrong or withdrawn key

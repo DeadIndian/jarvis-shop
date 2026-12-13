@@ -93,7 +93,7 @@ for (const n of ["", "Thank you.", "Yes but no coffee", "Is that right?", "yes, 
 assert.ok(T.isInterruption("Wait, no coffee.") && !T.isInterruption("You have 2 Masala Dosa.") && !T.isInterruption("Removed Cold Coffee."));
 
 // any words that mean yes: the model judges, the code decides whether that yes may count
-{ const { draftOf } = T, real = globalThis.fetch; process.env.PARSER = "groq"; process.env.GROQ_API_KEY = "x"; let turn = {}, prompt = "";
+{ const { draftOf } = T, real = globalThis.fetch; process.env.PARSER = "groq"; process.env.GROQ_API_KEY = "x"; process.env.AGENT = "off"; let turn = {}, prompt = "";
   globalThis.fetch = async (u, o) => { prompt = JSON.parse(o.body).messages[1].content; return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify({ ops: [], clear: false, checkout: false, not_sold: [], price_asked: [], recap: false, chat: "", offer: [], unclear: [], answer: "none", ...turn }) } }] }) }; };
   const fresh = async (id) => { const d = draftOf(id); d.cart = [{ id: "chai", qty: 2 }]; d.rev = 1; return [d, (await T.converse(d, "that's all", { lang: "en-IN" })).ask]; };
   const say = (d, text, t, heard) => { turn = t; return T.converse(d, text, { lang: "en-IN", heard }); };

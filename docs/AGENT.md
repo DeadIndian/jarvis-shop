@@ -1,5 +1,19 @@
 # Order understanding
 
+## The counter agent (live voice: counter and customer page)
+
+`src/agent/waiter.js`. Each draft order is its own conversation. Every turn the model sees the guidelines and menu, the last
+eight turns with their tool calls, the cart, sold-out items and the language, then works through tools: `change_order`,
+`undo_last_change`, `clear_order`, `read_back_order`, `send_order`, `get_wait_time`.
+
+Held by code, whatever the model does: cart changes pass the same checks as before; the read-back is generated, not written
+by the model; an order is sent only after a yes to a read-back that was heard; a figure the model invents is not spoken.
+
+Models: Groq (`GROQ_MODEL`, then `GROQ_FALLBACK_MODEL`) then Sarvam 105B for English; Sarvam first for other languages.
+If all fail, the one-shot parser below answers. `AGENT=off` or `PARSER=rules` turns the agent off. Test: `test/waiter.test.js`.
+
+## The one-shot parser (WhatsApp, streamed phone calls, fallback)
+
 One spoken or typed sentence becomes changes to the cart. It is a **fixed workflow with one model call**, not a
 free-running agent: the task is narrow, a customer is waiting, and every step has to be predictable.
 

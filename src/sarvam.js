@@ -28,11 +28,13 @@ export async function tts(text, lang = "en-IN") {
   cache.set(k, a); return a;
 }
 
-export async function chat(messages) { // optional cloud parser
-  const r = await fetch(`${BASE}/v1/chat/completions`, { method: "POST", headers: { "api-subscription-key": key(), "Content-Type": "application/json" }, body: JSON.stringify({ model: "sarvam-105b", messages, temperature: 0 }), signal: AbortSignal.timeout(6000) });
+/** One chat completion: the whole reply message, with its tool calls if `extra` offered tools. */
+export async function chatMessage(messages, extra = {}, ms = 30000) {
+  const r = await fetch(`${BASE}/v1/chat/completions`, { method: "POST", headers: { "api-subscription-key": key(), "Content-Type": "application/json" }, body: JSON.stringify({ model: "sarvam-105b", messages, temperature: 0, ...extra }), signal: AbortSignal.timeout(ms) });
   if (!r.ok) throw new Error(`Chat ${r.status}: ${await r.text()}`);
-  return ((await r.json()).choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  return (await r.json()).choices?.[0]?.message;
 }
+export const chat = async (messages) => ((await chatMessage(messages))?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();   // optional cloud parser
 
 /** The same speech, as MP3 that starts arriving while the rest is still being generated. */
 export async function ttsStream(text, lang = "en-IN") {

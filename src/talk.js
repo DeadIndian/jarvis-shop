@@ -5,9 +5,10 @@
 // from someone who heard it to the end, sends the order. Any edit makes a new revision, so it has to be read back again.
 import { cur } from "./tenant.js";
 import { menu, orders, persist, priceCart, isOut } from "./orders.js";
-import { parse, applyTurn, notices, changes, question, withQty } from "./parser.js";
+import { parse, isFinished, applyTurn, notices, changes, question, withQty } from "./parser.js";
 import { lineText } from "./units.js";
 import { say } from "./phrases.js";
+import { agentEnabled, agentTurn } from "./agent/waiter.js";
 
 const KEEP_MS = 60 * 60e3, MAX_DRAFTS = 500;
 /** The draft order of one conversation, created on first use. */
@@ -21,8 +22,9 @@ export function draftOf(id) {
 /** The order this draft became, if it was sent (a cancelled one may be sent again). */
 export const placedOrder = (d) => (d.order && orders.find((o) => o.id === d.order && o.status !== "cancelled")) || null;
 
-function save(d, cart) {
+function save(d, cart, remember = true) {
   if (JSON.stringify(cart) === JSON.stringify(d.cart)) return;
+  if (remember) d.undo = [...(d.undo || []), d.cart].slice(-10);
   const before = new Map(d.cart.map((c) => [c.id, c.qty + (c.note || "")])), touched = cart.filter((c) => before.get(c.id) !== c.qty + (c.note || ""));
   if (touched.length) d.last = touched.at(-1).id;
   d.cart = cart; d.rev++; d.asked = 0; if (!cart.length) d.closing = false;
@@ -75,7 +77,14 @@ function answer(d, reply, { ask = false, pending = null, action = "none" } = {})
  * One thing the customer said -> what to answer. `heard` is the revision whose read-back they had heard when they began to
  * speak; `missed` says that our last answer was never played. Returns action "place" when the order may be sent.
  */
-export async function converse(d, text, { lang, heard = 0, missed = false }) {
+export async function converse(d, text, opts) {
+  const r = await decide(d, text, opts);
+  // the conversation the agent sees next time, whoever answered this turn
+  const { trace = [], ...out } = r;
+  d.chat = [...(d.chat || []), [{ role: "user", content: text }, ...trace, { role: "assistant", content: out.reply || "(the order was sent)" }]].slice(-12);
+  return out;
+}
+async function decide(d, text, { lang, heard = 0, missed = false }) {
   const P = say(lang);
   settle(d, missed);
   const asked = d.closing && d.cart.length > 0 && d.asked === d.rev;
@@ -84,9 +93,22 @@ export async function converse(d, text, { lang, heard = 0, missed = false }) {
   const yes = isYes(text);
   if (yes && asked) return heard === d.rev ? { reply: "", action: "place", ask: 0 } : again();
   if (isHold(text)) return answer(d, P.sure);
-  if (isNo(text) && d.cart.length) {
+  const agent = agentEnabled();
+  if (agent && d.cart.length && isFinished(text)) return again();               // "that's all": the read-back is always ours
+  if (isNo(text) && d.cart.length && (!agent || asked)) {                        // with the agent, a "no" to its own question is its business
     if (asked && !wordsOf(text).some((w) => MORE.has(w) || w === "all")) { d.asked = 0; return answer(d, P.change); }
     return again();                                                              // "anything else?" "no"
+  }
+  if (agent) {
+    const send = () => {                                                          // the model may ask; only this decides
+      if (d.closing && d.cart.length && d.asked === d.rev && heard === d.rev) return { reply: "", action: "place", ask: 0 };      // any change resets `asked`
+      return d.cart.length ? again() : answer(d, P.empty);
+    };
+    try {
+      return await agentTurn(d, text, { P, lang, missed, save, send, answer: (reply) => { if (reply.includes("?")) d.asked = 0; return answer(d, reply); },     // a new question: "yes" now answers that one
+        readBack: (extra) => (d.cart.length ? answer(d, join(extra, recapOf(P, d)), { ask: true }) : answer(d, join(extra, P.empty))) });
+    } catch (e) { console.warn(`agent unavailable (${e.message}); using the parser`); }
+    if (placedOrder(d)) return { reply: "", action: "place", ask: 0 };
   }
   if (yes) return d.closing ? again() : answer(d, d.cart.length ? P.sure : P.empty);
 

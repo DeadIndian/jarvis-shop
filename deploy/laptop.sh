@@ -1,11 +1,9 @@
 #!/usr/bin/env bash
 # Run demoshop.golla.in from this laptop, with its own Postgres. See deploy/README.md.
-# Arena 21 is only ever READ by this script (rsync/scp pull). It never writes to it, and never stops anything there.
+# Keys go in deploy/local/env (git-ignored). Production is deployed separately, from the upstream main branch.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-ARENA=dead@arena21
-ARENA_DIR=/home/dead/chitragupta
 HOST=demoshop.golla.in
 COMPOSE=(docker compose -f compose.yml)
 UNIT=shop-laptop-tunnel
@@ -13,14 +11,7 @@ say() { printf '\033[1m%s\033[0m\n' "$*"; }
 running() { [ -n "$("${COMPOSE[@]}" ps -q app 2>/dev/null)" ]; }
 
 case "${1:-help}" in
-  pull)    # fresh copy of Arena 21's data and settings (read-only on Arena 21)
-    if running; then echo "The laptop app is running; run './laptop.sh down' first so it doesn't overwrite newer laptop data."; exit 1; fi
-    mkdir -p arena21; umask 077
-    rsync -a --delete "$ARENA:$ARENA_DIR/data/" arena21/data/
-    scp -q "$ARENA:$ARENA_DIR/.env" arena21/env; chmod 600 arena21/env
-    say "Pulled Arena 21 data and .env into deploy/arena21/ (git-ignored)."
-           echo "The data is imported into Postgres only while the database is empty." ;;
-  up)      mkdir -p arena21; [ -f arena21/db.env ] || (umask 077; p=$(openssl rand -hex 24); printf 'POSTGRES_PASSWORD=%s\nDATABASE_URL=postgres://chitragupta:%s@db:5432/chitragupta\n' "$p" "$p" > arena21/db.env)
+  up)      mkdir -p local; [ -f local/db.env ] || (umask 077; p=$(openssl rand -hex 24); printf 'POSTGRES_PASSWORD=%s\nDATABASE_URL=postgres://chitragupta:%s@db:5432/chitragupta\n' "$p" "$p" > local/db.env)
            "${COMPOSE[@]}" up -d --build; say "Running on http://localhost:3100" ;;
   down)    "${COMPOSE[@]}" down ;;
   logs)    "${COMPOSE[@]}" logs -f --tail=100 app ;;
@@ -32,7 +23,7 @@ case "${1:-help}" in
   backup)  # the database and the data folder (signing key), kept in deploy/backups/
     mkdir -p backups; umask 077; t=$(date +%Y%m%d-%H%M%S)
     "${COMPOSE[@]}" exec -T db pg_dump -U chitragupta chitragupta > "backups/laptop-db-$t.sql"
-    tar czf "backups/laptop-data-$t.tgz" -C arena21 data; say "Saved backups/laptop-db-$t.sql and laptop-data-$t.tgz" ;;
+    tar czf "backups/laptop-data-$t.tgz" -C local data; say "Saved backups/laptop-db-$t.sql and laptop-data-$t.tgz" ;;
 
   tunnel-create)   # one-time: a NEW tunnel just for the laptop. Does not touch the arena21 tunnel or any DNS record.
     [ -f .tunnel ] && { echo "Already created: $(cat .tunnel)"; exit 0; }
@@ -69,5 +60,5 @@ EOF
     cloudflared tunnel route dns "$(cat .tunnel)" "$HOST"       # no --overwrite: never takes a name away from something else
     say "https://$HOST now points at this laptop." ;;
 
-  *) sed -n '2,3p' "$0"; echo "commands: pull | up | down | logs | status | backup | tunnel-create | publish" ;;
+  *) sed -n '2,3p' "$0"; echo "commands: up | down | logs | status | backup | tunnel-create | publish" ;;
 esac

@@ -2,7 +2,7 @@
 const BASE = "https://api.sarvam.ai";
 const key = () => process.env.SARVAM_API_KEY;
 export const sarvamEnabled = () => !!key();
-export const TTS_LANGS = new Set(["en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "mr-IN", "pa-IN", "ta-IN", "te-IN"]);
+export const TTS_LANGS = new Set(["en-IN", "hi-IN", "bn-IN", "gu-IN", "kn-IN", "mr-IN", "pa-IN", "ta-IN", "te-IN", "ml-IN", "od-IN"]);
 
 // mode "translate" => English text (what the parser wants) + detected source language in one call.
 export async function stt(wavBuffer, mode = "translate") {

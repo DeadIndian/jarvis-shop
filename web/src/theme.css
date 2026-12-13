@@ -444,3 +444,4 @@ input, select { font-size: 16px; } /* stops iOS zooming into fields */
 .demo-shop { margin: 8px 0; padding: 12px 16px; }
 /* the customer page keeps both buttons on the card: the stepper drops below the price when the card is narrow */
 .dish .price { flex-wrap: wrap; row-gap: 6px; } .dish .price .stepper { margin-left: auto; }
+.voicelang { align-self: center; width: auto; flex: none; }

@@ -7,7 +7,7 @@ import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
 import { base, get, post } from "../lib/api";
 import { say, speakText, watchSpeaking } from "../lib/audio";
-import { canStream, keepTaps } from "../lib/cart";
+import { LANGS, canStream, keepTaps } from "../lib/cart";
 import { fmtQty, unitPrice } from "../lib/units";
 import type { CartItem, Config, Dict, Eta, Line, MenuItem, Order, Queue } from "../lib/types";
 
@@ -27,8 +27,9 @@ function CounterBody() {
   // cartRef is the cart as it is right now, so a request never sends (or overwrites) an older one
   const cartRef = useRef<CartItem[]>([]), pending = useRef<Promise<unknown>>(Promise.resolve()), [cart, setCartState] = useState<CartItem[]>([]);
   const setCart = useCallback((u: CartItem[] | ((cur: CartItem[]) => CartItem[])) => { cartRef.current = typeof u === "function" ? u(cartRef.current) : u; setCartState(cartRef.current); }, []);
-  const [lang, setLang] = useState("en-IN"), [talk, setTalk] = useState<{ me?: boolean; text: string }[]>([]);
-  const [phase, setPhase] = useState("idle"), [speaking, setSpeaking] = useState(false), greeting = useRef<{ text: string; audio: string | null } | null>(null);
+  const [picked, setPicked] = useState(() => localStorage.getItem("counterlang") || "");   // "" = follow what is spoken
+  const [lang, setLang] = useState(picked || "en-IN"), [talk, setTalk] = useState<{ me?: boolean; text: string }[]>([]);
+  const [phase, setPhase] = useState("idle"), [speaking, setSpeaking] = useState(false), greeting = useRef<{ text: string; audio: string | null; lang: string } | null>(null);
   const hearing = useRef(false), waiting = useRef(0), placed = useRef(false);
   // confirmations held back because the customer was speaking; they are said as soon as there is quiet
   const unsaid = useRef<string[]>([]), lastId = useRef(""), tapped = useRef<{ before: CartItem[]; timer: number } | null>(null);
@@ -95,9 +96,14 @@ function CounterBody() {
     if (!shopName) return;
     const text = `Welcome to ${shopName}. What would you like?`;
     import("../lib/call").then((c) => c.preloadCall(), () => {});
-    post("/api/tts", { text, lang: "en-IN" }).then((r) => (greeting.current = { text, audio: r.audio }), () => {});
+    post("/api/tts", { text, lang: "en-IN" }).then((r) => (greeting.current = { text, audio: r.audio, lang: "en-IN" }), () => {});
   }, [shopName]);
-  const greet = () => { placed.current = false; const g = greeting.current; if (g && !cartRef.current.length && !talk.length) { addTalk(g); say(g.audio, g.text, "en-IN"); } };
+  // a picked language also changes the welcome
+  useEffect(() => {
+    if (!shopName || !picked) return;
+    post("/api/confirm", { welcome: true, lang: picked }).then((r) => { if (r.text) greeting.current = { text: r.text, audio: r.audio, lang: picked }; }, () => {});
+  }, [shopName, picked]);
+  const greet = () => { placed.current = false; const g = greeting.current; if (g && !cartRef.current.length && !talk.length) { addTalk(g); say(g.audio, g.text, g.lang); } };
   const addDish = (m: MenuItem) => {
     const card = scrollRef.current?.querySelector(`[data-add="${CSS.escape(m.id)}"]`); if (card) anchor.current = { id: m.id, top: card.getBoundingClientRect().top };
     change(m.id, m.step || 1);
@@ -128,7 +134,7 @@ function CounterBody() {
     if (payload.audio && placed.current) return null;                        // the order has gone: ignore trailing speech
     clear();
     const sent = cartRef.current, asked = performance.now();
-    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang, stream: canStream, last: lastId.current }); } catch { show("Can't reach the shop."); return null; }
+    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang, picked, stream: canStream, last: lastId.current }); } catch { show("Can't reach the shop."); return null; }
     if (r.error) { show(r.error); return null; }
     if (payload.audio && !r.heard && !r.limited) return { again: true };     // only noise: keep listening
     addTalk({ me: true, text: r.heard || "" }, { text: r.reply || "" }); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next); mark(sent, next);
@@ -201,6 +207,8 @@ function CounterBody() {
           <button className={`btn tertiary sm ${lines.length ? "" : "hide"}`} onClick={reset}>Clear</button>
           <span className={`status info-tone ${after ? "" : "hide"}`}>Pay after</span>
         </div>
+        <select className="compact voicelang" aria-label="Reply language" value={picked} onChange={(e) => { setPicked(e.target.value); setLang(e.target.value || "en-IN"); localStorage.setItem("counterlang", e.target.value); }}>
+          <option value="">Auto language</option>{LANGS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
         <div className="voicestate" aria-live="polite">{speaking ? "Speaking… talk to interrupt" : phase === "hearing" ? "I hear you…" : phase === "listening" ? "Listening…" : phase === "processing" ? "Thinking…" : ""}</div>
         <div className="dock">
           <button className="iconbtn" aria-label="Type instead of speaking" onClick={() => setTextOpen((o) => !o)}><Icon name="keyboard" /></button>

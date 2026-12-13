@@ -29,7 +29,7 @@ chat: only when nothing above applies (a greeting, thanks, small talk, "what do 
 Greetings and chatter change nothing.
 `.trim();
 
-const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu" };
+const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu", "ta-IN": "Tamil", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi", "od-IN": "Odia" };
 export const user = (text, cart, lang) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}${c.note ? ` (${String(c.note).slice(0, 60)})` : ""}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
 Reply language: ${LANGUAGE[lang] || "English"}
 Customer: ${text}`;

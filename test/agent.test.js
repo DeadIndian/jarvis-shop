@@ -56,3 +56,21 @@ console.log("agent ok");
 // adding more of something says what went in and what that makes
 { const P = await import("../src/parser.js");
   assert.equal(P.changes(say("en-IN"), [{ id: "rice", qty: 2 }], [{ id: "rice", qty: 3 }]), "Added 1 kilo Rice more, 3 kilo in all."); }
+// a short or unclear word does not switch the language; a picked language always wins
+{ const { answerIn } = await import("../src/phrases.js");
+  assert.equal(answerIn("gu-IN", "Okay.", "te-IN"), "te-IN");
+  assert.equal(answerIn("en-IN", "Beam.", "te-IN"), "te-IN");
+  assert.equal(answerIn("en-IN", "add two kilo rice please", "te-IN"), "en-IN");
+  assert.equal(answerIn("te-IN", "Remove the sugar.", "en-IN"), "te-IN");
+  assert.equal(answerIn("en-IN", "add two kilo rice please", "en-IN", "te-IN"), "te-IN");
+  assert.equal(answerIn("en-IN", "hello", "en-IN", "constructor"), "en-IN"); }
+// every language can say every ordering reply
+{ const { say: inLang } = await import("../src/phrases.js");
+  for (const code of ["en-IN", "hi-IN", "te-IN", "ta-IN", "kn-IN", "ml-IN", "mr-IN", "bn-IN", "gu-IN", "pa-IN", "od-IN"]) {
+    const P = inLang(code);
+    for (const k of ["selfWelcome", "put", "nowIs", "removed", "short", "notSold", "tooMuch", "notInCart", "soldout", "sent", "pay", "selfTap", "ready"]) assert.ok(P[k]("XY7").includes("XY7"), code + " " + k);
+    assert.ok(P.moreOf("A1", "B2").includes("A1") && P.moreOf("A1", "B2").includes("B2") && P.price("N", 5, "kg").includes("5") && P.recap("S9", 8).includes("S9"), code);
+    assert.ok(P.list(["a", "b"]).includes("b") && P.more[0] && P.fix && P.unknown && P.empty && P.cleared && P.noAudio, code); } }
+{ const { answerIn: pick } = await import("../src/phrases.js");
+  assert.equal(pick("ta-IN", "add two kilo rice", "en-IN"), "ta-IN");
+  assert.equal(pick("gu-IN", "Okay.", "te-IN"), "te-IN"); }

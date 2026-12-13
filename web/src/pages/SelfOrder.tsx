@@ -4,12 +4,12 @@ import { Art, Empty, QueueChip, Skeleton, clockTime, etaText } from "../componen
 import { Icon } from "../components/Icon";
 import { VoiceOrder } from "../components/VoiceOrder";
 import { stopSpeaking } from "../lib/audio";
+import { LANGS } from "../lib/cart";
 import { fmtQty, unitPrice } from "../lib/units";
 import type { CartItem, Dict, Eta, MenuItem, Queue, Slot } from "../lib/types";
 
 // Customer self-order page, opened from the shop's QR or link: pick, pay, done. No login. The clock is the owner's "time to order" limit.
 type Cfg = { shop: string; items: MenuItem[]; payOnline: boolean; orderMin: number; payMin: number; extMin: number; queue?: Queue; slots?: Slot[]; session: string; now: number };
-const LANGS: [string, string][] = [["en-IN", "English"], ["hi-IN", "हिन्दी"], ["te-IN", "తెలుగు"]];
 const YES = /\b(yes|yeah|yep|yup|ok|okay|sure)\b|हाँ|हां|जी|ठीक|అవును|సరే|ఔను/i, NO = /\b(no|nope|nah)\b|नहीं|नही|कैंसल|కాదు|వద్దు|లేదు/i;
 const pickLang = () => { try { const v = localStorage.getItem("selflang"); if (v) return v; } catch { /* ignore */ } const n = (navigator.language || "en").slice(0, 2); return n === "hi" ? "hi-IN" : n === "te" ? "te-IN" : "en-IN"; };
 type Done = { number: number; pin: string; total: number; payLater?: boolean; reviewUrl?: string; trackUrl?: string; estimate?: Eta | null; pickupAt?: number };
@@ -19,7 +19,7 @@ export function SelfOrder() {
   const code = (useParams().code || "").toUpperCase();
   const [cfg, setCfg] = useState<Cfg | null>(null), [err, setErr] = useState(""), [cart, setCart] = useState<CartItem[]>([]);
   const [left, setLeft] = useState(0), [busy, setBusy] = useState(false), [msg, setMsg] = useState(""), [done, setDone] = useState<Done | null>(null);
-  const [est, setEst] = useState<{ estimate: Eta; queue: Queue; slots?: Slot[] } | null>(null), [lang, setLang] = useState(pickLang), [ext, setExt] = useState(false), [prompt, setPrompt] = useState<string>(""), [stopped, setStopped] = useState(false), [asked, setAsked] = useState(false);
+  const [est, setEst] = useState<{ estimate: Eta; queue: Queue; slots?: Slot[] } | null>(null), [lang, setLang] = useState(pickLang), [picked, setPicked] = useState(() => { try { return localStorage.getItem("selflang") || ""; } catch { return ""; } }), [ext, setExt] = useState(false), [prompt, setPrompt] = useState<string>(""), [stopped, setStopped] = useState(false), [asked, setAsked] = useState(false);
 
   const start = useCallback(async () => {
     setErr(""); setMsg(""); setCart([]); setCfg(null); setExt(false); setPrompt(""); setStopped(false); setAsked(false);
@@ -104,7 +104,7 @@ export function SelfOrder() {
     <div className="app">
       <main className="page">
         <header><h1 className="grow title" style={{ paddingLeft: 16 }}>{cfg.shop}</h1>
-          <select className="compact" aria-label="Language" value={lang} onChange={(e) => { setLang(e.target.value); try { localStorage.setItem("selflang", e.target.value); } catch { /* ignore */ } }} style={{ marginRight: 8 }}>{LANGS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
+          <select className="compact" aria-label="Language" value={lang} onChange={(e) => { setLang(e.target.value); setPicked(e.target.value); try { localStorage.setItem("selflang", e.target.value); } catch { /* ignore */ } }} style={{ marginRight: 8 }}>{LANGS.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
           <span className={`chip ${left <= 30 ? "on" : ""}`} role="timer" aria-label="Time left to order" style={{ marginRight: 16 }}>{mmss(left)}</span></header>
         <div className="scroll" style={{ flex: 1, overflowY: "auto" }}>
           {(est?.queue || cfg.queue) && <div style={{ marginBottom: 12 }}><QueueChip q={est?.queue || cfg.queue} />{(est?.queue || cfg.queue)?.paused && <p className="muted" role="alert" style={{ marginTop: 8 }}>The kitchen is very busy. {slots.length ? "You can still book a later pickup time." : "Please check again in a few minutes."}</p>}</div>}
@@ -121,7 +121,7 @@ export function SelfOrder() {
               {stopped ? <button className="btn block" onClick={start}>Start again</button>
                 : <div className="row"><button className="btn grow" onClick={extend}>Yes, {cfg.extMin} more min</button><button className="btn secondary grow" onClick={finish}>No, step aside</button></div>}</>
             : <>{msg && <p role="alert" className="muted" style={{ textAlign: "center" }}>{msg}</p>}
-              <VoiceOrder code={code} session={cfg.session} cart={cart} setCart={setCart} lang={lang} onError={setMsg} />
+              <VoiceOrder code={code} session={cfg.session} cart={cart} setCart={setCart} lang={lang} picked={picked} onError={setMsg} />
               {slots.length > 0 && count > 0 && <label className="field"><span className="small muted">When do you want it?</span>
                 <select value={chosen} onChange={(e) => setSlot(Number(e.target.value))}><option value={0}>As soon as possible</option>{slots.map((s) => <option key={s.at} value={s.at}>{clockTime(s.at)} to {clockTime(s.until)} · {s.left} left</option>)}</select></label>}
               {!chosen && est && est.estimate.hi > 0 && count > 0 && <p className="muted" style={{ textAlign: "center" }}>Ready {etaText(est.estimate)} after you order</p>}

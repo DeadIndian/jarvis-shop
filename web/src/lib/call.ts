@@ -21,8 +21,8 @@ export type CallEvents = { faint: () => void; hearing: (on: boolean) => void; ut
 export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
   const ctx = audioContext(); await ctx.resume();
   let duringReply = false, over = 0, quietSince = 0, cut = false;
-  let loud = false;                 // this sound was, at some moment, surely someone talking near the mic
-  let started = false, told = false; // told: the screen has been told that the customer is talking
+  let inSpeech = false, loud = false; // this sound was, at some moment, surely someone talking near the mic
+  let told = false;                  // told: the screen has been told that the customer is talking
   const gate = roomGate();
   const unwatch = watchSpeaking((s) => { if (!s) quietSince = performance.now(); });
   // The detector remembers what it heard before, and over a long call that makes it score clear speech too low to notice.
@@ -39,18 +39,19 @@ export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
       on.level(level);
       if (!isSpeaking()) gate.hear(level, ms);
       const close = level > gate.needed();
-      if (started && !told && close && p.isSpeech > CALL.speech) { told = true; on.hearing(true); }
+      if (inSpeech && !told && close && p.isSpeech > CALL.speech) { told = true; on.hearing(true); }
       calm = p.isSpeech < 0.1 && !close ? calm + ms : 0; if (calm >= 1000) { calm = 0; forget(); }
       const near = p.isSpeech > CALL.talkOver && close;
       if (near) loud = true;
-      if (!isSpeaking()) { over = 0; return; }
+      // only while the model is inside an utterance, so that every cut is followed by one (or a misfire) to account for it
+      if (!isSpeaking() || !inSpeech) { over = 0; return; }
       over = near ? over + ms : Math.max(0, over - ms);
       if (over >= CALL.talkOverMs) { over = 0; cut = true; stopSpeaking(); console.log(`interrupted: reply stopped after ${CALL.talkOverMs} ms of speech`); }
     },
-    onSpeechStart: () => { loud = false; told = false; started = true; duringReply = isSpeaking(); },
-    onVADMisfire: () => { started = false; if (told) on.hearing(false); if (cut) on.lost(); cut = false; },
+    onSpeechStart: () => { inSpeech = true; loud = false; told = false; duringReply = isSpeaking(); },
+    onVADMisfire: () => { inSpeech = false; if (told) on.hearing(false); if (cut) on.lost(); cut = false; },
     onSpeechEnd: (audio) => {
-      started = false; if (told) on.hearing(false);
+      inSpeech = false; if (told) on.hearing(false);
       // Too quiet to be meant for this device: a neighbour, or the room. It is never sent.
       const level = loudness(audio), needed = gate.needed();
       if (level < needed) { console.log(`ignored faint speech: ${level.toFixed(3)} < ${needed.toFixed(3)}`); if (cut) on.lost(); cut = false; on.faint(); return; }

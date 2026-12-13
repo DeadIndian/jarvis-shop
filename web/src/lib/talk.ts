@@ -22,7 +22,7 @@ export function useTalk(o: {
   const over = useRef(false), sent = useRef(false), epoch = useRef(0);                          // over: the page is gone; sent: the order is, so trailing speech is ignored
   const turns = useRef<Promise<unknown>>(Promise.resolve()), waiting = useRef(0), taps = useRef<Promise<unknown>>(Promise.resolve());
   const hearing = useRef(false), heard = useRef(0), atStart = useRef(0), asking = useRef(0);    // heard: the read-back heard to the end
-  const missed = useRef(false), replayed = useRef(false), cutShort = useRef(false), playing = useRef(0);
+  const missed = useRef(false), replays = useRef(0), cutShort = useRef(false), playing = useRef(0);
 
   useEffect(() => watchSpeaking(setSpeaking), []);
   useEffect(() => { over.current = false; return () => { over.current = true; stopSpeaking(); }; }, []);
@@ -66,13 +66,13 @@ export function useTalk(o: {
     if (r.lost) { lost(); return true; }
     if (!r.heard && !r.limited) { lost(); return true; }                        // only noise; say again what it cut off
     spoken.current = r.lang || spoken.current; opt.current.onReply?.(r, before);
-    replayed.current = false;
+    replays.current = 0;
     if (hearing.current || waiting.current > 1) missed.current = true;          // never talk over the customer: this answer is dropped
     else play(r);
     return !r.limited;
   }
-  // Something cut the reply short and turned out not to be the customer: say it again, once.
-  function lost() { if (cutShort.current && !replayed.current && !over.current) { replayed.current = true; missed.current = true; setTick((n) => n + 1); } }
+  // Something cut the reply short and turned out not to be the customer: say it again (twice at most, in a noisy shop).
+  function lost() { if (cutShort.current && replays.current < 2 && !over.current) { replays.current++; cutShort.current = false; missed.current = true; setTick((n) => n + 1); } }
 
   // at the next quiet moment, say the answer the customer talked over
   const quiet = !speaking && phase === "listening";

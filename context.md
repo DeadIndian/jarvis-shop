@@ -53,7 +53,7 @@ Prices always come from the shop's menu (`profiles/*.json`), never from a model.
 | `eta.js` | Ready-time estimates, delay detection, busy level. One model shaped by the shop: dish-by-dish (canteen, tiffin, restaurant), whole-order (kirana, or kitchen mode "order"), instant (no queue). Learns per-dish and shop-wide |
 | `usage.js` | Per-shop metering and daily quotas (STT, TTS, LLM) |
 | `voice.js`, `telephony.js` | Phone agent, PCM/WAV helpers, pickup-time parsing |
-| `whatsapp.js`, `sms.js` | WhatsApp via Twilio; SMS (mock by default, Exotel optional) |
+| `whatsapp.js` | WhatsApp via Twilio: ordering, and payment links for phone orders |
 | `demo.js` | Deterministic two weeks of sample orders for the test shop |
 | `phrases.js`, `units.js`, `audio.js` | Reply templates per language, quantity formatting, WAV validation |
 

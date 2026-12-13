@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon";
-import { recordWav, spoken, stopSpeaking } from "../lib/audio";
+import { isSpeaking, recordWav, stopSpeaking } from "../lib/audio";
 
 type State = "idle" | "listening" | "processing";
 /** Tap to speak; it stops by itself when you go quiet.
- *  With `live`, one tap starts a call: listen, answer, listen again, until a tap, a long silence, or `onAudio` returning false. */
+ *  With `live`, one tap starts a call: listen, answer, listen again, until a tap, a long silence, or `onAudio` returning false.
+ *  The mic is already open while the answer plays, so talking (or tapping) cuts it short. */
 export function MicButton({ onAudio, onError, className = "", id, live = false }: { onAudio: (wav: string) => Promise<unknown> | void; onError: (m: string) => void; className?: string; id?: string; live?: boolean }) {
   const [state, setState] = useState<State>("idle");
   const release = useRef<(() => void) | null>(null), on = useRef(false);
@@ -12,16 +13,14 @@ export function MicButton({ onAudio, onError, className = "", id, live = false }
   useEffect(() => () => { on.current = false; release.current?.(); }, []);
   async function click() {
     if (on.current) {
-      if (release.current) { on.current = false; return release.current(); }   // hang up; anything already said is still sent
-      return stopSpeaking();                                                  // cut the reply short and listen
+      if (isSpeaking()) return stopSpeaking();                                 // cut the reply short and listen
+      on.current = false; return release.current?.();                          // hang up; anything already said is still sent
     }
     if (state !== "idle") return;
     on.current = true;
     try {
       let silent = 0;
       do {
-        await spoken();                                                       // do not record our own voice
-        if (!on.current) break;
         setState("listening");
         const wav = await recordWav(new Promise<void>((r) => (release.current = r)));
         release.current = null;

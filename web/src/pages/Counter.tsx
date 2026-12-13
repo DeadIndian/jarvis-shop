@@ -45,7 +45,7 @@ function CounterBody() {
   const loadReady = useCallback(async () => { try { const k = await get("/api/kitchen"); setQueue(k.queue || null); setReady(k.orders.filter((o: Order) => o.status === "ready")); } catch { /* keep the last list */ } }, []);
   useEffect(() => { loadCfg(); loadReady(); }, [loadCfg, loadReady]);
   useTour("counter", [
-    { title: "Take an order", body: "Tap the mic once and talk, like “two dosas and a coffee”. It answers and keeps listening; tap again to stop.", sel: "#mic" },
+    { title: "Take an order", body: "Tap the mic once and talk, like “two dosas and a coffee”. It answers and keeps listening, and you can talk over it. Tap to stop.", sel: "#mic" },
     { sel: ".dish", title: "Or just tap", body: "Tap a picture on the menu to add that item." },
     { sel: "#total", title: "Check the bill", body: "Items and the running total show up as you add them." },
     { sel: "#checkout", title: "Checkout", body: "Collect payment. The order then goes straight to the kitchen." },
@@ -78,25 +78,25 @@ function CounterBody() {
 
   // voice / text turns
   // one request at a time, in the order spoken: each sends the cart the one before it produced
-  // Resolves once the reply has been spoken; false ends a live call (order placed, or something went wrong).
+  // Resolves when the reply arrives (it is then being spoken); false ends a live call (order placed, or something went wrong).
   async function turn(payload: Dict) {
     const run = pending.current.then(() => runTurn(payload)).catch(() => { show("Something went wrong. Please say it again."); return null; });
     pending.current = run;
-    const done = await run; if (!done) return false;
-    await done.spoken; return done.again;
+    const done = await run;
+    return done ? done.again : false;
   }
   async function runTurn(payload: Dict) {
     clear();
     const sent = cartRef.current;
     let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang }); } catch { show("Can't reach the shop."); return null; }
     if (r.error) { show(r.error); return null; }
-    if (payload.audio && !r.heard && !r.limited) return { spoken: Promise.resolve(), again: true };     // only noise: keep listening
+    if (payload.audio && !r.heard && !r.limited) return { again: true };     // only noise: keep listening
     setHeard(r.heard || ""); setReply(r.reply || ""); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next);
     if (r.limited) show(r.reply);
-    scrollRef.current?.scrollTo({ top: 0 }); const speaking = say(r.audio, r.reply, l);
+    scrollRef.current?.scrollTo({ top: 0 }); say(r.audio, r.reply, l);
     const ordering = r.action === "checkout" && next.some((c: CartItem) => item(c.id));
     if (ordering) await checkout(next, l);
-    return { spoken: speaking, again: !ordering && !r.limited };
+    return { again: !ordering && !r.limited };
   }
 
   // checkout and payment. The page never decides that an order is paid: it polls the server, which asks the provider.

@@ -18,3 +18,11 @@ export function endpointer(o = VAD) {
     return started ? "speaking" : "waiting";
   };
 }
+
+// Talking over a reply. The phone removes most of its own voice from the mic (echo cancellation), so only something
+// clearly louder than what is left, and lasting, counts as the customer cutting in.
+export const BARGE = { level: 0.045, ms: 250 };
+export function bargeDetector(o = BARGE) {
+  let loud = 0;
+  return (level: number, ms: number): boolean => { loud = level > o.level ? loud + ms : Math.max(0, loud - ms); return loud >= o.ms; };
+}

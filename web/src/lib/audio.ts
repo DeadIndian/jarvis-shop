@@ -1,17 +1,19 @@
 import { post } from "./api";
-import { endpointer, type Heard } from "./vad";
+import { bargeDetector, endpointer, type Heard } from "./vad";
 
 // one audio context for the page: phones only allow it to start from a tap, and a call records many times after that tap
 let shared: AudioContext | undefined;
 
 // Mic -> 16 kHz mono WAV (works with Sarvam STT), returned as base64. Stops by itself once the speaker goes quiet;
 // `stopSignal` stops it sooner. Returns null when nobody spoke.
+// It may be opened while a reply is playing: talking over the reply cuts it off.
 export async function recordWav(stopSignal: Promise<void>): Promise<string | null> {
   shared ||= new AudioContext();
   const ctx = shared; await ctx.resume();
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   let src: MediaStreamAudioSourceNode | undefined, proc: ScriptProcessorNode | undefined;
-  const chunks: Float32Array[] = [], rate = ctx.sampleRate, listen = endpointer();
+  let chunks: Float32Array[] = [], listen = endpointer(), over = bargeDetector(), during = isSpeaking();
+  const rate = ctx.sampleRate;
   let heard: Heard = "waiting";
   try {
     src = ctx.createMediaStreamSource(stream);
@@ -21,7 +23,17 @@ export async function recordWav(stopSignal: Promise<void>): Promise<string | nul
     proc.onaudioprocess = (e) => {
       const data = new Float32Array(e.inputBuffer.getChannelData(0)); chunks.push(data);
       let sum = 0; for (const x of data) sum += x * x;
-      heard = listen(Math.sqrt(sum / data.length), (data.length / rate) * 1000);
+      const level = Math.sqrt(sum / data.length), ms = (data.length / rate) * 1000;
+      if (during) {
+        // while the reply plays keep only the last moment, so that the first word of an interruption is not lost
+        chunks = chunks.slice(-Math.ceil(600 / ms));
+        if (isSpeaking() && !over(level, ms)) return;
+        // Either way, listen afresh. After an interruption they must still be talking once the reply has stopped,
+        // so that the app's own voice, leaking into the mic, is never sent as an order.
+        if (isSpeaking()) stopSpeaking(); else chunks = chunks.slice(-Math.ceil(300 / ms));
+        during = false; listen = endpointer(); return;
+      }
+      heard = listen(level, ms);
       if (heard === "done" || heard === "nothing") quietNow();
     };
     src.connect(proc); proc.connect(ctx.destination);
@@ -45,14 +57,14 @@ export async function recordWav(stopSignal: Promise<void>): Promise<string | nul
   return btoa(bin);
 }
 
-// What is being spoken right now, so that the microphone can wait for it and a tap can cut it short.
-let talking: Promise<void> = Promise.resolve(), hush: (() => void) | null = null;
-export const spoken = () => talking;
+// What is being spoken right now, so that talking or tapping can cut it short.
+let hush: (() => void) | null = null;
 export const stopSpeaking = () => hush?.();
+export const isSpeaking = () => hush !== null;
 
 export function say(b64: string | null | undefined, text: string, lang?: string): Promise<void> {
   hush?.();
-  return (talking = new Promise<void>((resolve) => {
+  return new Promise<void>((resolve) => {
     let stop = () => {};
     const done = () => { clearTimeout(limit); if (hush === cut) hush = null; resolve(); };
     const cut = () => { stop(); done(); };
@@ -61,7 +73,7 @@ export function say(b64: string | null | undefined, text: string, lang?: string)
     if (b64) { const a = new Audio("data:audio/wav;base64," + b64); stop = () => a.pause(); a.onended = a.onerror = done; a.play().catch(done); }
     else if ("speechSynthesis" in window && text) { const u = new SpeechSynthesisUtterance(text); u.lang = lang || "en-IN"; u.onend = u.onerror = done; stop = () => speechSynthesis.cancel(); speechSynthesis.speak(u); }
     else done();
-  }));
+  });
 }
 export async function speakText(text: string, lang?: string) {
   try { const r = await post("/api/tts", { text, lang }); say(r.audio, text, lang); } catch { say(null, text, lang); }

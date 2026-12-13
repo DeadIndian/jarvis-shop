@@ -123,6 +123,7 @@ async function liveTurn(res, d, b, place, details = counterPlaced) {
     if (!text || (b.over && !isInterruption(text, d))) return json(res, 200, { heard: "", reply: "", lang, ...draftView(d), audio: null, action: "none", ask: 0, lost: !!b.over, timings: t });   // noise, or the app hearing itself
   }
   let r = await converse(d, text, { lang, heard: Number(b.heard) || 0, missed: !!b.missed }), order = null, placed = null;
+  if (r.action === "ignored") return json(res, 200, { heard: "", reply: "", lang, ...draftView(d), audio: null, action: "none", ask: 0, lost: true, timings: t });   // other people talking
   if (r.action === "place" || placedOrder(d)) {
     const out = placedOrder(d) ? { order: placedOrder(d) } : place(d, lang);      // nothing is awaited between the check and the order, so two "yes" cannot both get here
     if (out.order) { order = out.order; const P = say(lang); r = { reply: owesAtPickup(order) ? P.booked(order.number) : order.status !== "awaiting_payment" ? P.paid(order.number, "screen") : order.source === "self" ? P.payNow(order.total) : P.pay(order.total), action: "placed", ask: 0 };

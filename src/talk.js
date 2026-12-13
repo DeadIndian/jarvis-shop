@@ -81,6 +81,7 @@ export async function converse(d, text, opts) {
   const r = await decide(d, text, opts);
   // the conversation the agent sees next time, whoever answered this turn
   const { trace = [], ...out } = r;
+  if (out.action === "ignored") return out;                                     // not said to us: no part of the conversation
   d.chat = [...(d.chat || []), [{ role: "user", content: text }, ...trace, { role: "assistant", content: out.reply || "(the order was sent)" }]].slice(-12);
   return out;
 }
@@ -105,7 +106,7 @@ async function decide(d, text, { lang, heard = 0, missed = false }) {
       return d.cart.length ? again() : answer(d, P.empty);
     };
     try {
-      return await agentTurn(d, text, { P, lang, missed, save, send, answer: (reply) => { if (reply.includes("?")) d.asked = 0; return answer(d, reply); },     // a new question: "yes" now answers that one
+      return await agentTurn(d, text, { P, lang, missed, save, send, ignore: () => ({ reply: "", action: "ignored", ask: 0 }), answer: (reply) => { if (reply.includes("?")) d.asked = 0; return answer(d, reply); },     // a new question: "yes" now answers that one
         readBack: (extra) => (d.cart.length ? answer(d, join(extra, recapOf(P, d)), { ask: true }) : answer(d, join(extra, P.empty))) });
     } catch (e) { console.warn(`agent unavailable (${e.message}); using the parser`); }
     if (placedOrder(d)) return { reply: "", action: "place", ask: 0 };

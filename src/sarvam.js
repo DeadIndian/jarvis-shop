@@ -34,7 +34,7 @@ export async function chatMessage(messages, extra = {}, ms = 30000) {
   if (!r.ok) throw new Error(`Chat ${r.status}: ${await r.text()}`);
   return (await r.json()).choices?.[0]?.message;
 }
-export const chat = async (messages) => ((await chatMessage(messages))?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();   // optional cloud parser
+export const chat = async (messages) => ((await chatMessage(messages, {}, 6000))?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();   // optional cloud parser
 
 /** The same speech, as MP3 that starts arriving while the rest is still being generated. */
 export async function ttsStream(text, lang = "en-IN") {

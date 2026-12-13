@@ -33,6 +33,7 @@ web/public/vad/
 
 # laptop deployment: secrets and data. Never commit.
 deploy/local/
+deploy/arena21/
 deploy/*.json
 deploy/.tunnel
 

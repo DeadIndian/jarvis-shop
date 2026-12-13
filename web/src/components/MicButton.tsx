@@ -8,12 +8,13 @@ const QUIET_MS = 20000;   // a call with nothing said for this long ends by itse
 /** Tap to speak; it stops by itself when you go quiet.
  *  With `live`, one tap starts a call that keeps listening (also while thinking and talking: see lib/call.ts) until a tap,
  *  a long silence, or `onAudio` resolving to false. */
-export function MicButton({ onAudio, onError, className = "", id, live = false, onStart, onPhase, onLost }: { onAudio: (wav: string, over?: boolean) => Promise<unknown> | void; onLost?: () => void; onError: (m: string) => void; className?: string; id?: string; live?: boolean; onStart?: () => void; onPhase?: (p: State) => void }) {
+export function MicButton({ onAudio, onError, className = "", id, live = false, onStart, onPhase, onLost, onFaint }: { onFaint?: () => void; onAudio: (wav: string, over?: boolean) => Promise<unknown> | void; onLost?: () => void; onError: (m: string) => void; className?: string; id?: string; live?: boolean; onStart?: () => void; onPhase?: (p: State) => void }) {
   const [state, setShown] = useState<State>("idle"), button = useRef<HTMLButtonElement>(null);
   const setState = (s: State) => { setShown(s); onPhase?.(s); };
   const level = (v: number) => button.current?.style.setProperty("--level", String(Math.min(1, v * 8)));   // the ring follows the voice
   const release = useRef<(() => void) | null>(null), on = useRef(false);
   const lost = useRef(onLost); lost.current = onLost;
+  const faint = useRef(onFaint); faint.current = onFaint;
   const handler = useRef(onAudio); handler.current = onAudio;          // always the latest one, even in a long call
   useEffect(() => () => { on.current = false; release.current?.(); }, []);
 
@@ -30,6 +31,7 @@ export function MicButton({ onAudio, onError, className = "", id, live = false, 
       hangUp = await open.openCall({
         level, hearing: (h) => { hearing = h; phase(); },
         lost: () => lost.current?.(),
+        faint: () => faint.current?.(),
         utterance: (wav, over) => {
           busy++; phase();
           Promise.resolve(handler.current(wav, over)).then((more) => { if (more === false) end(); }, end).finally(() => { busy--; phase(); });

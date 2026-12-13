@@ -50,15 +50,15 @@ The code also supports real UPI QR with confirmation from the bank's credit-aler
 
 | You need | Where |
 |---|---|
-| The app | **https://shop.golla.in**, served from your laptop right now. The laptop must be on and online |
+| The app | **https://shop.golla.in** (production, on Arena 21) |
 | Chrome (desktop) and, ideally, your phone | The microphone only works on HTTPS (it is) and needs you to click **Allow** |
 | Test shop | code **`ZQ8N3B`**, owner PIN **`123456`** (a kirana store). It has **no sample orders**: the Owner numbers start at zero and fill up as you place and finish orders |
 | Invite key (only to create a new shop) | `grep ^SIGNUP_KEY= deploy/local/env` in the repo folder |
 | A second device or a second browser window | for the "two screens at once" steps |
 
-**0.1** In a terminal: `cd ~/Projects/Hackathons/jarvis-shop && ./deploy/laptop.sh status`
+**0.1** In a terminal: `curl https://shop.golla.in/api/health`. **Expect:** `"ok":true`.
 **Expect:** `app: running`, a `{"ok":true,...}` line, `tunnel: active`.
-If not: `./deploy/laptop.sh up` and `systemctl --user start shop-laptop-tunnel`.
+If not, check the `chitragupta` service on Arena 21.
 
 **0.2** Open https://shop.golla.in in Chrome. **Expect:** a navy welcome screen with the bag-and-waveform logo, "Chitragupta for Shops",
 **Get started**, **Show me how to sign in**, **Change server**, and a "Built by GOLLA BHARATH" line with your email and number. A light-blue card says **"Just looking? Try the demo shop"** with the code, the PIN and one-tap **Counter / Kitchen / Owner** buttons: press **Owner** and you are in with no sign-up (then go back with the swap menu > Start screen). On a wide screen the page is a split layout (pitch on the left, actions on the right); on a phone it is one column.

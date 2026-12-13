@@ -144,13 +144,8 @@ The [Android APK](../../releases/latest) connects to the same server. Install it
 with a shop code. Counter and Kitchen need only the code; Owner also needs the PIN.
 
 ### Updating the server
-On `arena21` the app is the `chitragupta` systemd service, running a copy of the code (not a git checkout) from
-`~/chitragupta`. Its `.env` and `data/` stay on the server.
-
-1. Back up `~/chitragupta`.
-2. Copy `server.js`, `src`, `public`, `profiles`, `test`, `scripts`, `package.json` and `package-lock.json` into it.
-   Run `npm ci --omit=dev` if dependencies changed.
-3. `sudo systemctl restart chitragupta`, then check that `curl localhost:3100/api/health` answers.
+Production is `main` of this repository's upstream, VishalGopu/jarvis-shop. Arena 21 updates itself when it moves; see
+[`deploy/README.md`](deploy/README.md).
 
 ## How it works
 

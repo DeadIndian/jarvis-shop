@@ -25,7 +25,7 @@ assert.equal(settle(o, "cash"), null, "cannot pay twice");
 const before = itemById("milk").stock; const c = createOrder([{ id: "milk", qty: 4 }]); assert.equal(itemById("milk").stock, before - 4); cancelOrder(c.id); assert.equal(itemById("milk").stock, before);
 // parser understands units and notes
 // finishing phrases end the order even when the model misses them (here the "model" never sets checkout)
-{ const realFetch = globalThis.fetch; let calls = 0; process.env.PARSER = "groq";
+{ const realFetch = globalThis.fetch; let calls = 0; process.env.PARSER = "groq"; process.env.GROQ_API_KEY = "k";
   globalThis.fetch = async () => (calls++, { ok: true, json: async () => ({ choices: [{ message: { content: '{"ops":[],"checkout":false,"clear":false,"not_sold":[],"price_asked":[]}' } }] }) });
   for (const s of ["That's all.", "That’s it, thank you.", "No, nothing else.", "That is all please", "Done."]) assert.equal((await P.parse(s)).checkout, true, s);
   assert.equal(calls, 0, "a bare finishing phrase needs no model call");

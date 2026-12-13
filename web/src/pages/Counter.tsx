@@ -38,7 +38,7 @@ function CounterBody() {
   const live = useTalk({ lang, picked, speakTaps: true, lines: 4, closed: checkingOut || modal?.k === "pay", audioBase: base(), onError: show,
     send: (path, body) => post("/api" + path, { draft: draft.current, table: tableRef.current, ...body }),
     onReply: (r, before) => { clear(); setLang(r.lang || lang); mark(before, r.cart || []); if (r.limited) show(r.reply); scrollRef.current?.scrollTo({ top: 0 }); console.log("reply", r.timings); },
-    onPlaced: (p, r) => { if (p.order.status === "awaiting_payment") return; reset(); setModal({ k: "sent", order: p.order, pin: p.pin }); loadReady(); say(r.audio, r.reply, r.lang, r.audioUrl ? base() + r.audioUrl : undefined); } });
+    onPlaced: (p, r) => { if (p.qr) setModal({ k: "pay", order: p.order, qr: p.qr, payUrl: p.payUrl, estimate: p.estimate, billing: false }); else { reset(); setModal({ k: "sent", order: p.order, pin: p.pin }); } loadReady(); say(r.audio, r.reply, r.lang, r.audioUrl ? base() + r.audioUrl : undefined); } });
   const { cart, talk, phase, speaking } = live;
   const anchor = useRef<{ id: string; top: number } | null>(null);
   const after = cfg.profile?.payWhen === "after", [queue, setQueue] = useState<Queue | null>(null);

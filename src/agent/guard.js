@@ -2,7 +2,7 @@
 import { menu } from "../orders.js";
 import { ACTIONS } from "./prompt.js";
 
-export const emptyTurn = () => ({ ops: [], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "", offer: [], unclear: [] });
+export const emptyTurn = () => ({ ops: [], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "", offer: [], unclear: [], answer: "none" });
 const r2 = (x) => Math.round(x * 100) / 100;
 
 export function guard(raw) {
@@ -35,5 +35,5 @@ export function guard(raw) {
   return { recap: o.recap === true, chat: /[0-9₹]|rupee/i.test(chat) ? "" : chat,   // small talk may never state a figure
     ops: ops.filter((x) => !standIn(x)), clear: o.clear === true, checkout: o.checkout === true,
     notSold,
-    priceAsked: ids(o.price_asked, 5), offer: ids(o.offer, 4), unclear: unclear.length > 1 ? unclear : [] };
+    priceAsked: ids(o.price_asked, 5), offer: ids(o.offer, 4), unclear: unclear.length > 1 ? unclear : [], answer: ["yes", "no", "wait"].includes(o.answer) ? o.answer : "none" };
 }

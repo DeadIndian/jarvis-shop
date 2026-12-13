@@ -42,7 +42,8 @@ export function tap(d, { id, qty, note, clear }) {
   save(d, have ? d.cart.flatMap((c) => (c.id === id ? (line ? [line] : []) : [c])) : line ? [...d.cart, line] : d.cart);
 }
 
-// ---- short answers are recognised here, not by the model: sending an order must never hang on a guess
+// ---- What the customer means is judged by the model (turn.answer). Only the plainest answers ("yes", "no", "wait") are recognised
+// here first: they are instant that way, and an order can still be confirmed when the model cannot be reached.
 const set = (s) => new Set(s.split(" "));
 const YES = set("yes yeah yep yup ya ok okay sure fine alright confirm confirmed correct right perfect proceed haan han ha ji theek thik sahi avunu sare हाँ हां जी ठीक सही ओके అవును ఔను సరే ఓకే"), NO = set("no nope nah nahi nahin नहीं नही కాదు వద్దు లేదు kaadu vaddu ledu");
 const POLITE = set("it is its it's it’s its that that's that’s thats s the order this my please place send do go ahead now thank you thanks and all good great sir madam i to kitchen looks sounds just put book make give done will be है garu గారు");
@@ -52,8 +53,15 @@ const only = (words, ...sets) => words.length > 0 && words.length <= 10 && words
 export const isYes = (text) => { const w = wordsOf(text); return !/\?|^\s*(is|do you|can you)\b/i.test(text) && only(w, YES, POLITE) && (w.some((x) => YES.has(x)) || /\b(go ahead|place (it|the order|my order|order)|send it|do it)\b/.test(w.join(" "))); };
 const isNo = (text) => { const w = wordsOf(text); return only(w, NO, MORE, POLITE, HOLD) && w.some((x) => NO.has(x) || x === "nothing" || x === "none"); };
 const isHold = (text) => { const w = wordsOf(text); return only(w, HOLD) && w.some((x) => PAUSE.has(x)); };
-/** Words that cannot be the app hearing its own voice: it never says these to open a sentence. */
-export const isInterruption = (text) => isYes(text) || isNo(text) || isHold(text) || /^\W*(no|not|wait|stop|hold on|remove|cancel|actually|sorry|don'?t)\b/i.test(text);
+// What the app itself says around now, in English (speech comes back translated), to tell its own voice in the mic from a customer
+const DIGIT = { one: "1", two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10" };
+const stems = (text) => wordsOf(text).map((w) => DIGIT[w] || w.replace(/s$/, ""));
+function soundsLikeUs(d, text) {
+  const E = say("en-IN"), names = menu.items.map((i) => i.name).join(" "), ours = new Set(stems([recapOf(E, d), names, d.reply, E.hi(), E.put(""), E.nowIs(""), E.removed(""), E.moreOf("", ""), E.more.join(" "), E.change, "total cost have has your order is are shall should would like"].join(" ")));
+  const w = stems(text); return w.filter((x) => ours.has(x)).length >= w.length / 2;
+}
+/** Speech that overlapped our own: is it the customer? */
+export const isInterruption = (text, d) => (d && !soundsLikeUs(d, text)) || isYes(text) || isNo(text) || isHold(text) || /^\W*(no|not|wait|stop|hold on|remove|cancel|actually|sorry|don'?t)\b/i.test(text);
 
 const recapOf = (P, d) => { const p = priceCart(d.cart); return `${P.recap(P.list(p.lines.map((l) => lineText(l, true))), p.total)} ${P.ask}`; };
 const join = (...parts) => parts.filter(Boolean).join(" ");
@@ -93,25 +101,29 @@ async function decide(d, text, { lang, heard = 0, missed = false }) {
   }
   if (agent) {
     const send = () => {                                                          // the model may ask; only this decides
-      if (d.closing && d.cart.length && d.asked === d.rev && heard === d.rev && !/\?|\b(but|not|don'?t|wait|no)\b/i.test(text)) return { reply: "", action: "place", ask: 0 };
+      if (d.closing && d.cart.length && d.asked === d.rev && heard === d.rev) return { reply: "", action: "place", ask: 0 };      // any change resets `asked`
       return d.cart.length ? again() : answer(d, P.empty);
     };
     try {
-      return await agentTurn(d, text, { P, lang, missed, save, send, answer: (reply) => answer(d, reply),
+      return await agentTurn(d, text, { P, lang, missed, save, send, answer: (reply) => { if (reply.includes("?")) d.asked = 0; return answer(d, reply); },     // a new question: "yes" now answers that one
         readBack: (extra) => (d.cart.length ? answer(d, join(extra, recapOf(P, d)), { ask: true }) : answer(d, join(extra, P.empty))) });
     } catch (e) { console.warn(`agent unavailable (${e.message}); using the parser`); }
     if (placedOrder(d)) return { reply: "", action: "place", ask: 0 };
   }
   if (yes) return d.closing ? again() : answer(d, d.cart.length ? P.sure : P.empty);
 
-  const t = await parse(text, [...d.cart].sort((a, b) => (a.id === d.last) - (b.id === d.last)), lang, d.pending), meta = { via: t.via, ms: t.ms };
+  const t = await parse(text, [...d.cart].sort((a, b) => (a.id === d.last) - (b.id === d.last)), lang, d.pending, asked), meta = { via: t.via, ms: t.ms };
   if (placedOrder(d)) return { reply: "", action: "place", ask: 0, ...meta };    // sent from the screen meanwhile
   const had = new Set(d.cart.map((c) => c.id)), result = applyTurn(d.cart, t); save(d, result.cart);                     // the cart as it is now: taps made meanwhile are in it
   const said = changes(P, d.told, d.cart), extra = notices(P, t, result), asking = !!question(P, t, result), open = d.closing && d.asked === d.rev;
   const reply = (...a) => ({ ...answer(...a), ...meta });
   if (t.clear && !d.cart.length) return reply(d, join(extra, P.cleared));
-  // a yes in other words ("yes, you can send that quickly"): only when nothing else was asked for
-  if (open && heard === d.rev && !result.changed && !extra && t.checkout && YES.has(wordsOf(text)[0]) && !/\?|\b(but|not|don'?t|wait|no)\b/i.test(text)) return { reply: "", action: "place", ask: 0, ...meta };
+  // Yes in any words. Never together with a change or an open question, and only to the read-back they heard.
+  if (open && !result.changed && !extra && !said) {
+    if (t.answer === "yes") return heard === d.rev ? { reply: "", action: "place", ask: 0, ...meta } : { ...again(), ...meta };
+    if (t.answer === "no") { d.asked = 0; return reply(d, P.change); }
+    if (t.answer === "wait") return reply(d, P.sure);
+  }
   if (asking) d.asked = 0;                                                       // another question is open now: a "yes" to it is not the final yes
   if (asking) return reply(d, join(said, extra), { pending: t.offer.length && !t.unclear.length && !result.which.length ? null : { text, question: question(P, t, result) } });
   if (!d.cart.length) return reply(d, said || t.checkout || t.recap ? join(extra, said, P.empty) : extra || t.chat || P.unknown);

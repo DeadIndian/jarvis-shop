@@ -15,7 +15,7 @@ const model = createServer((req, res) => {
   });
 });
 await new Promise((r) => model.listen(0, r));
-Object.assign(process.env, { DATA_DIR: mkdtempSync(join(tmpdir(), "chitragupta-waiter-")), SHOP: "canteen", TENANCY: "single", PARSER: "groq", GROQ_API_KEY: "test", SARVAM_API_KEY: "", GROQ_URL: `http://127.0.0.1:${model.address().port}` });
+Object.assign(process.env, { DATA_DIR: mkdtempSync(join(tmpdir(), "chitragupta-waiter-")), SHOP: "canteen", TENANCY: "single", PARSER: "groq", GROQ_API_KEY: "test", GROQ_API_KEYS: "", SARVAM_API_KEY: "", GROQ_URL: `http://127.0.0.1:${model.address().port}` });
 await (await import("../src/store.js")).ready();
 const { draftOf, converse } = await import("../src/talk.js");
 const d = draftOf("test-conversation");
@@ -49,10 +49,23 @@ assert.equal(r.action, "none");
 assert.equal(r.ask, d.rev);
 assert.equal((await say("yes", { heard: d.rev })).action, "place");
 
+// any words for yes: the model judges, but only a heard read-back can be confirmed
+script = [[["send_order"]]];
+await say("that's all");
+assert.equal((await say("go for it boss", { heard: d.rev })).action, "place");
+
+// after the agent asks something new, "yes" answers that, not the read-back
+await say("that's all");
+script = ["Would you like a samosa too?"];
+await say("what goes well with chai", { heard: d.rev });
+script = [[add("samosa", 1)], "One Samosa added."];
+assert.equal((await say("yes", { heard: d.rev })).action, "none");
+assert.ok(d.cart.some((c) => c.id === "samosa"));
+
 // every model down: the offline parser still takes the order
 script = [];
 r = await say("one chai");
-assert.deepEqual(d.cart, [{ id: "chai", qty: 2 }]);
+assert.equal(d.cart.find((c) => c.id === "chai").qty, 2);
 
 model.close();
 console.log("waiter ok");

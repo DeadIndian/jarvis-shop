@@ -11,10 +11,11 @@ import { ACTIONS } from "./prompt.js";
 import { llmGate } from "../limiter.js";
 import { allowed, track } from "../usage.js";
 import { primary } from "../parser.js";
+import { groq, groqKeys } from "../groq.js";
 
-export const agentEnabled = () => process.env.AGENT !== "off" && primary() !== "rules" && !!(process.env.GROQ_API_KEY || process.env.SARVAM_API_KEY);
+export const agentEnabled = () => process.env.AGENT !== "off" && primary() !== "rules" && !!(groqKeys().length || process.env.SARVAM_API_KEY);
 
-const MAX_ROUNDS = 4, CALL_MS = 8000, TURN_MS = 12000, KEEP = 8, COOL_MS = 20000;
+const MAX_ROUNDS = 4, CALL_MS = 8000, TURN_MS = 12000, KEEP = 8;
 const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu", "ta-IN": "Tamil", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi", "od-IN": "Odia" };
 
 // The same for every turn of a shop, so that the provider can cache it. Everything that changes goes in the last message.
@@ -65,7 +66,7 @@ function now(d, lang, missed) {
     `Cart: ${p.lines.length ? p.lines.map((l) => `${l.id} "${l.name}" x${l.qty}${l.note ? ` (${l.note})` : ""}`).join(", ") + `; total ₹${p.total}` : "empty"}`,
     out.length ? `Sold out today: ${out.join(", ")}` : "",
     popular.length ? `Popular here: ${popular.join(", ")}` : "",
-    d.closing && d.asked === d.rev ? "The order has just been read back and is waiting for their yes." : "",
+    d.closing && d.asked === d.rev ? "The order has just been read back and they were asked whether to place it. If they mean yes, in any words, call send_order. If no, ask what to change. If they ask something else, answer it without asking a new question." : "",
     missed ? "They did not hear your last reply." : "",
   ].filter(Boolean).join("\n");
 }
@@ -93,27 +94,28 @@ function run(name, args, d, ctx, turn) {
   return { error: "no such tool" };
 }
 
-// ---- models. Each provider has its own limit; one that has just refused is left alone for a moment.
-const cooling = new Map();
-function chain(lang) {
-  const groq = process.env.GROQ_API_KEY ? [...new Set([process.env.GROQ_MODEL || "openai/gpt-oss-20b", process.env.GROQ_FALLBACK_MODEL || "openai/gpt-oss-120b"])].map((model) => ({ model, url: (process.env.GROQ_URL || "https://api.groq.com/openai/v1") + "/chat/completions", headers: { Authorization: "Bearer " + process.env.GROQ_API_KEY }, extra: { reasoning_effort: "low", max_completion_tokens: 2000 } })) : [];
-  const sarvam = process.env.SARVAM_API_KEY ? [{ model: "sarvam-105b", url: (process.env.SARVAM_URL || "https://api.sarvam.ai/v1") + "/chat/completions", headers: { "api-subscription-key": process.env.SARVAM_API_KEY }, extra: { reasoning_effort: null, max_tokens: 1000 } }] : [];
-  const all = lang === "en-IN" ? [...groq, ...sarvam] : [...sarvam, ...groq];      // Sarvam writes Indian languages far better
-  const ready = all.filter((m) => !(cooling.get(m.model) > Date.now()));
-  return ready.length ? ready : all;
+// ---- models. English goes to Groq first (every key and model, see ../groq.js), Indian languages to Sarvam first: it writes
+// them far better. Either one covers for the other.
+const groqRequest = (messages) => (model) => ({ temperature: 0.2, max_completion_tokens: 2000, reasoning_effort: model.startsWith("openai/") ? "low" : "none", messages, tools: tools() });
+async function sarvam(messages, ms) {
+  const r = await fetch((process.env.SARVAM_URL || "https://api.sarvam.ai/v1") + "/chat/completions", { method: "POST", signal: AbortSignal.timeout(ms),
+    headers: { "Content-Type": "application/json", "api-subscription-key": process.env.SARVAM_API_KEY },
+    body: JSON.stringify({ model: "sarvam-105b", temperature: 0.2, max_tokens: 1000, reasoning_effort: null, messages, tools: tools() }) });
+  if (!r.ok) throw new Error(`sarvam ${r.status}`);
+  return { message: (await r.json()).choices?.[0]?.message, model: "sarvam-105b" };
 }
 async function ask(lang, messages, deadline) {
+  const left = () => Math.min(CALL_MS, deadline - Date.now());
+  const all = [groqKeys().length && (() => groq(groqRequest(messages), { total: left() })), process.env.SARVAM_API_KEY && (() => sarvam(messages, left()))].filter(Boolean);
+  if (lang !== "en-IN") all.reverse();
   let last = new Error("no model available");
-  for (const m of chain(lang)) {
-    const ms = Math.min(CALL_MS, deadline - Date.now()); if (ms < 500) break;
+  for (const provider of all) {
+    if (left() < 500) break;
     try {
-      const r = await fetch(m.url, { method: "POST", headers: { "Content-Type": "application/json", ...m.headers }, signal: AbortSignal.timeout(ms),
-        body: JSON.stringify({ model: m.model, temperature: 0.2, messages, tools: tools(), ...m.extra }) });
-      if (!r.ok) throw new Error(`${r.status}`);
-      const msg = (await r.json()).choices?.[0]?.message;
-      if (!msg || (!msg.content && !msg.tool_calls?.length)) throw new Error("empty reply");
-      return { msg, model: m.model };
-    } catch (e) { last = e; cooling.set(m.model, Date.now() + COOL_MS); console.warn(`agent: ${m.model} failed (${e.message})`); }
+      const { message: msg, model } = await provider();
+      if (!msg || (!msg.content && !msg.tool_calls?.length)) throw new Error(`${model} gave an empty reply`);
+      return { msg, model };
+    } catch (e) { last = e; console.warn(`agent: ${e.message}`); }
   }
   throw last;
 }

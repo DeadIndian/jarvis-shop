@@ -29,7 +29,7 @@ export async function tts(text, lang = "en-IN") {
 }
 
 export async function chat(messages) { // optional cloud parser
-  const r = await fetch(`${BASE}/v1/chat/completions`, { method: "POST", headers: { "api-subscription-key": key(), "Content-Type": "application/json" }, body: JSON.stringify({ model: "sarvam-105b", messages, temperature: 0 }) });
+  const r = await fetch(`${BASE}/v1/chat/completions`, { method: "POST", headers: { "api-subscription-key": key(), "Content-Type": "application/json" }, body: JSON.stringify({ model: "sarvam-105b", messages, temperature: 0 }), signal: AbortSignal.timeout(6000) });
   if (!r.ok) throw new Error(`Chat ${r.status}: ${await r.text()}`);
   return ((await r.json()).choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 }

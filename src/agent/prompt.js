@@ -31,13 +31,18 @@ recap: true if they ask what is in their order or what the total is.
 chat: only when nothing above applies (a greeting, thanks, small talk): one short friendly sentence replying to them, in the reply language, like a shop assistant. Never say you added or changed anything, never name a food or product, and give no numbers or prices. Otherwise "".
 offer: only when they ask what there is or what is good: up to 4 menu ids that fit the question (drinks if they ask about drinks). Otherwise [].
 unclear: only when the words fit two or more menu items equally well and neither the cart nor "also called" settles it: those ids, and no op for it. "two dosas" where the menu has plain, masala and rava dosa is unclear; "coffee" where there is one coffee is not. Otherwise [].
+answer: only when the order was just read back and they were asked whether to place it. Judge what they MEAN, in whatever words:
+- "yes": they agree or tell you to go ahead ("go for it", "looks good", "that's the one", "send it", "book it", "let it go ahead", "కానివ్వండి", "what are you waiting for").
+- "no": they do not want it placed yet, or say it is wrong without saying what.
+- "wait": they want a moment to think.
+- "none": anything else: a question, a change (that goes in ops), thanks or a greeting alone, words that make no sense here, or if you are not sure.
 Greetings and chatter change nothing.
 `.trim();
 
 const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu", "ta-IN": "Tamil", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi", "od-IN": "Odia" };
-export const user = (text, cart, lang, before) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}${c.note ? ` (${String(c.note).slice(0, 60)})` : ""}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
+export const user = (text, cart, lang, before, asked) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}${c.note ? ` (${String(c.note).slice(0, 60)})` : ""}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
 Reply language: ${LANGUAGE[lang] || "English"}
-${before ? `A moment ago they said "${before.text}" and were asked "${before.question}" Nothing was done about it yet, so if this is the answer, put both together.\n` : ""}Customer: ${text}`;
+${before ? `A moment ago they said "${before.text}" and were asked "${before.question}" Nothing was done about it yet, so if this is the answer, put both together.\n` : ""}${asked ? "The order above was just read back to them with the total, and they were asked: \"Shall I place the order?\"\n" : ""}Customer: ${text}`;
 
 /** Strict schema: with constrained decoding the model cannot invent an item id or leave a field out. */
 export function schema() {
@@ -50,5 +55,6 @@ export function schema() {
     price_asked: { type: "array", items: item },
     recap: { type: "boolean" }, chat: { type: "string" },
     offer: { type: "array", items: item }, unclear: { type: "array", items: item },
+    answer: { type: "string", enum: ["yes", "no", "wait", "none"] },
   });
 }

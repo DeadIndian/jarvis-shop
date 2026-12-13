@@ -35,15 +35,17 @@ const onlyAsking = (text, turn) => (ASKS.test(text) && !/\b(give|add|want|send|p
 const said = (text, note) => /[^\x00-\x7f’‘“”]/.test(text) || /\b(plain|normal|regular|other)\b/i.test(text) || note.toLowerCase().split(/\W+/).some((w) => w.length > 2 && !["without", "with", "extra", "less", "plain"].includes(w) && text.toLowerCase().includes(w));
 const onlySaid = (text, turn) => ({ ...turn, ops: turn.ops.map((o) => (["reduce", "remove"].includes(o.action) && o.note && !said(text, o.note) ? { ...o, note: "", action: "reduce", qty: o.qty || 1 }
   : o.action === "reduce" && !o.note && /\b(plain|normal|regular)\b/i.test(text) ? { ...o, note: "plain" } : o)) });
-/** `before`: { text, question } when the customer is answering something we had to ask. */
-export async function parse(text, cart = [], lang = "en-IN", before = null) {
+/** `before`: { text, question } when the customer is answering something we had to ask. `asked`: the order was just read back, so the
+ *  model also judges whether this means yes, no or wait (turn.answer). */
+export async function parse(text, cart = [], lang = "en-IN", before = null, asked = false) {
   const t0 = Date.now(), name = primary(), done = (turn, via) => ({ ...turn, via, ms: Date.now() - t0 });
-  if (ONLY_FINISHED.test(text)) return done({ ...emptyTurn(), checkout: true }, "shortcut");
+  if (!asked && ONLY_FINISHED.test(text)) return done({ ...emptyTurn(), checkout: true }, "shortcut");
   if (name === "rules") return done(withOffer(text, rulesParse(text, cart)), "rules");
   try {
     if (!allowed("llm")) throw new Error("daily model limit reached");
-    const { raw, model } = await llmGate(() => callModel(name, text, cart, lang, before)); track("llm");   // shared model: bounded concurrency, metered per shop
+    const { raw, model } = await llmGate(() => callModel(name, text, cart, lang, before, asked)); track("llm");   // shared model: bounded concurrency, metered per shop
     const turn = withOffer(text, onlySaid(text, onlyAsking(text, guard(raw))));
-    return done({ ...turn, checkout: turn.checkout || ENDS_FINISHED.test(text) || ENDS_BAS.test(text) }, model);
+    if (asked && ONLY_FINISHED.test(text)) turn.clear = false;                       // "nothing more" never empties the order
+    return done({ ...turn, answer: asked ? turn.answer : "none", checkout: turn.checkout || ENDS_FINISHED.test(text) || ENDS_BAS.test(text) }, model);
   } catch (e) { console.warn(`parser ${name} failed (${e.message}); using rules`); return done(withOffer(text, onlyAsking(text, rulesParse(text, cart))), "rules(fallback)"); }
 }

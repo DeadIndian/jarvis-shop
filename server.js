@@ -13,7 +13,7 @@ import { loadState, saveState } from "./src/store.js";
 import { sampleState } from "./src/demo.js";
 import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
-import { startWork, persist, owesAtPickup, startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
+import { persist, owesAtPickup, startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
@@ -108,32 +108,36 @@ async function customerTurn(res, { text: typed, audio, cart = [], lang: hint, pi
 // `place` turns it into one kitchen ticket after the customer's final yes.
 const draftView = (d) => ({ cart: d.cart, rev: d.rev, ...pricedView(d.cart) });
 const spoken = async (msg, lang, stream) => (!msg ? { audio: null } : stream ? { audio: null, audioUrl: speechUrl(msg, lang) } : { audio: await speak(msg, lang) });
-async function liveTurn(res, d, b, place, details = (o) => ({ order: view(o), pin: o.pin })) {
+// what the counter shows for an order just sent: the pickup code, or in a pay-first shop the payment QR
+const counterPlaced = async (o) => (o.status === "awaiting_payment" ? { order: view(o), qr: await createQr(o), payUrl: isRazorpay() ? payUrl(o) : undefined, estimate: estimateCart(o.lines) } : { order: view(o), pin: o.pin });
+async function liveTurn(res, d, b, place, details = counterPlaced) {
   const t = {}; let text = String(b.text || "").slice(0, 300), lang = answerIn(b.lang, "", b.lang, b.picked);
   if (b.audio) {
     const s = Date.now(); let r;
     try { r = await listen(b.audio); } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? "" : e.message, lang, ...draftView(d), audio: null, action: "none", ask: 0, limited: !e.invalidAudio, timings: t }); }
     text = r.text; lang = answerIn(r.lang, r.text, lang, b.picked); t.stt = Date.now() - s;
-    if (!text || (b.over && !isInterruption(text))) return json(res, 200, { heard: "", reply: "", lang, ...draftView(d), audio: null, action: "none", ask: 0, lost: !!b.over, timings: t });   // noise, or the app hearing itself
+    if (!text || (b.over && !isInterruption(text, d))) return json(res, 200, { heard: "", reply: "", lang, ...draftView(d), audio: null, action: "none", ask: 0, lost: !!b.over, timings: t });   // noise, or the app hearing itself
   }
-  let r = await converse(d, text, { lang, heard: Number(b.heard) || 0, missed: !!b.missed }), order = null;
+  let r = await converse(d, text, { lang, heard: Number(b.heard) || 0, missed: !!b.missed }), order = null, placed = null;
   if (r.action === "place" || placedOrder(d)) {
     const out = placedOrder(d) ? { order: placedOrder(d) } : place(d, lang);      // nothing is awaited between the check and the order, so two "yes" cannot both get here
-    if (out.order) { order = out.order; const P = say(lang); r = { reply: owesAtPickup(order) ? P.booked(order.number) : order.source === "self" ? P.payLink(order.total) : P.pay(order.total), action: "placed", ask: 0 }; } else r = { reply: out.error, action: "none", ask: 0 };
+    if (out.order) { order = out.order; const P = say(lang); r = { reply: owesAtPickup(order) ? P.booked(order.number) : order.status !== "awaiting_payment" ? P.paid(order.number, "screen") : order.source === "self" ? P.payNow(order.total) : P.pay(order.total), action: "placed", ask: 0 };
+      try { placed = await details(order); } catch (e) { console.warn(`[pay] ${e.message}`); cancelOrder(order.id); r = { reply: P.payFailed, action: "none", ask: 0 }; } }   // no payment page, no order: they can say yes again else r = { reply: out.error, action: "none", ask: 0 };
   }
   t.parse = r.ms || 0; const s = Date.now(), voice = await spoken(r.reply, lang, b.stream); t.tts = Date.now() - s;
   if (b.audio) console.log(`turn: stt ${t.stt} ms, understand ${t.parse} ms, speech ${b.stream ? "streamed" : t.tts + " ms"}`);
-  return json(res, 200, { heard: text, reply: r.reply, lang, ...draftView(d), action: r.action, ask: r.ask, ...(order ? { placed: details(order) } : {}), ...voice, timings: t });
+  return json(res, 200, { heard: text, reply: r.reply, lang, ...draftView(d), action: r.action, ask: r.ask, ...(placed ? { placed } : {}), ...voice, timings: t });
 }
 async function liveCatchUp(res, d, b) {
   if (placedOrder(d)) return json(res, 200, { text: "", reply: "", ask: 0, ...draftView(d) });
   const lang = answerIn(b.lang, "", b.lang, b.picked), r = catchUp(d, lang, !!b.missed);
   return json(res, 200, { reply: r.reply, ask: r.ask, lang, ...draftView(d), ...(await spoken(r.reply, lang, b.stream)) });
 }
-/** One kitchen ticket from a confirmed draft. It is paid on collection, like a phone order: the customer is talking, not tapping. */
+/** One order from a confirmed draft. The shop's own switch decides, as for a tapped order: pay on collection = the kitchen gets its
+ *  ticket now; pay first = the order waits for the payment, and the ticket follows it. */
 function sendDraft(d, lang, table = "", extra = {}) {
   let o; try { o = createOrder(d.cart, replyLang(lang), table, extra); } catch (e) { const out = d.cart.filter((c) => isOut(c.id)).map((c) => menu.items.find((i) => i.id === c.id)?.name); return { error: out.length ? say(lang).soldout(out.join(", ")) : e.message }; }
-  o.payLater = true; if (o.status === "awaiting_payment") startWork(o); d.order = o.id; persist();
+  d.order = o.id; persist();
   return { order: o };
 }
 const counterDraft = (id) => (/^[\w-]{8,40}$/.test(String(id || "")) ? draftOf("c:" + id) : null);
@@ -144,7 +148,7 @@ async function app(req, res, url, role) {
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
     if (req.method === "POST" && url.pathname === "/api/turn") {
       const b = JSON.parse((await body(req)).toString()), d = counterDraft(b.draft); if (!d) return await customerTurn(res, b);   // no draft: the Android app, which keeps its own cart
-      return await liveTurn(res, d, b, (x, lang) => { const r = sendDraft(x, lang, b.table); if (r.order) { dispatch(); emit("order", { order: view(r.order), text: slipText(r.order) }); } return r; });
+      return await liveTurn(res, d, b, (x, lang) => { const r = sendDraft(x, lang, b.table); if (r.order?.status === "cooking") { dispatch(); emit("order", { order: view(r.order), text: slipText(r.order) }); } return r; });
     }
     if (req.method === "POST" && url.pathname === "/api/cart") { const b = JSON.parse((await body(req)).toString()), d = counterDraft(b.draft); if (!d) return json(res, 400, { error: "no draft order" }); tap(d, b); return json(res, 200, draftView(d)); }
 
@@ -408,7 +412,7 @@ async function selfRoute(req, res, p) {
       return await liveTurn(res, d, b, (x, lang) => {
         const q = queueSummary(); if (q.paused) return { error: `The kitchen is very busy right now (about ${q.lo} to ${q.hi} minutes). Please try again in a few minutes.` };
         if (!selfAllowed(clientIp(req))) return { error: "Too many orders from this device. Try again later." };
-        const r = sendDraft(x, lang, "", { source: "self", orderMs: took }); if (r.order) voiceHooks.onOrder(t, r.order); return r;
+        const r = sendDraft(x, lang, "", { source: "self", orderMs: took }); if (r.order?.status === "cooking") voiceHooks.onOrder(t, r.order); return r;
       }, placed);
     }
     if (m[2] === "/extend") {                                                                 // "yes, I will finish": one short extension, once

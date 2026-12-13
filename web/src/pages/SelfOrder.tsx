@@ -26,7 +26,7 @@ export function SelfOrder() {
   const bye = useRef<Dict | null>(null);
   const live = useTalk({ lang, picked, closed: busy || !!done || !left, onError: setMsg,
     send: async (path, body) => { const r = await fetch(`/api/self/${encodeURIComponent(code)}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ session: cfg?.session, ...body }) }); return r.json(); },
-    onPlaced: (p, r) => { if (p.payUrl) { location.href = p.payUrl; return; } bye.current = r; setDone(p as Done); } });
+    onPlaced: (p, r) => { if (p.payUrl) { const go = () => { location.href = p.payUrl; }; setTimeout(go, 8000); say(r.audio, r.reply, r.lang, r.audioUrl).then(go); return; } bye.current = r; setDone(p as Done); } });
   const cart: CartItem[] = live.cart, clearOrder = useRef(live.reset); clearOrder.current = live.reset;
   useEffect(() => { const r = bye.current; if (done && r) say(r.audio, r.reply, r.lang, r.audioUrl); }, [done]);   // said once the order screen is up
 

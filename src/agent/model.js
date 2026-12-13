@@ -1,6 +1,7 @@
 // Model calls. Each provider returns the model's raw text; guard.js decides whether to believe it.
-// Groq tries a second model when the first is rate limited or failing: limits are per model, so this buys real headroom.
+// Groq moves on to the next key or model when one is rate limited or failing (../groq.js). Sarvam is the last resort.
 import { chat } from "../sarvam.js";
+import { groq } from "../groq.js";
 import { system, user, schema } from "./prompt.js";
 
 const post = async (url, headers, body, ms, name) => {
@@ -11,21 +12,17 @@ const post = async (url, headers, body, ms, name) => {
 const jsonOnly = () => `${system()}\nReply with ONLY one line of JSON matching this schema: ${JSON.stringify(schema())}`;   // providers without constrained decoding
 const messages = (sys, ...said) => [{ role: "system", content: sys }, { role: "user", content: user(...said) }];
 
-async function groqModel(model, said, ms) {
-  const j = await post((process.env.GROQ_URL || "https://api.groq.com/openai/v1") + "/chat/completions", { Authorization: "Bearer " + process.env.GROQ_API_KEY },
-    { model, temperature: 0, max_completion_tokens: 2000, reasoning_effort: "low", messages: messages(system(), ...said),
-      response_format: { type: "json_schema", json_schema: { name: "order_turn", strict: true, schema: schema() } } }, ms, `groq ${model}`);
-  return j.choices[0].message.content;
-}
+const groqRequest = (said) => (model) => {
+  const strict = model.startsWith("openai/");              // only these can be held to the schema; the others are told it, and guard.js checks
+  return { temperature: 0, max_completion_tokens: 2000, reasoning_effort: strict ? "low" : "none", messages: messages(strict ? system() : jsonOnly(), ...said),
+    response_format: strict ? { type: "json_schema", json_schema: { name: "order_turn", strict: true, schema: schema() } } : { type: "json_object" } };
+};
 
 const providers = {
   async groq(...said) {
-    const chain = [process.env.GROQ_MODEL || "openai/gpt-oss-20b", process.env.GROQ_FALLBACK_MODEL || "openai/gpt-oss-120b"];
     let last;
-    for (const model of [...new Set(chain)]) {
-      try { return { raw: await groqModel(model, said, 5000), model }; }
-      catch (e) { last = e; console.warn(`model call failed: ${e.message}`); }
-    }
+    try { const { text, model } = await groq(groqRequest(said)); return { raw: text, model }; } catch (e) { last = e; }
+    if (process.env.SARVAM_API_KEY) { try { return await providers.sarvam(...said); } catch (e) { console.warn(`model call failed: sarvam ${e.message}`); } }
     throw last;
   },
   async llama(...said) { // Sarvam 30B chat template, thinking disabled via a prefilled empty think block

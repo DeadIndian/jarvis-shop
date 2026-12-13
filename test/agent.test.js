@@ -34,11 +34,19 @@ assert.deepEqual(offline("remove the sugar", two), [{ id: "rice", qty: 2 }]);
 assert.equal(offline("remove one kilo sugar", two)[1].qty, 2);
 
 // first model rate limited -> second model answers; both down -> rules
-const realFetch = globalThis.fetch, asked = []; process.env.PARSER = "groq";
+const { wakeAll } = await import("../src/groq.js"); process.env.GROQ_API_KEY = "k"; const realFetch = globalThis.fetch, asked = []; process.env.PARSER = "groq";
 globalThis.fetch = async (url, o) => { const { model: m, messages } = JSON.parse(o.body); asked.push(m); assert.match(messages[1].content, /Cart: rice=2/); return m.endsWith("-20b") ? { ok: false, status: 429 } : { ok: true, json: async () => ({ choices: [{ message: { content: model([["set", "rice", 1]]) } }] }) }; };
 { const t = await P.parse("rice should be one kilo", [{ id: "rice", qty: 2 }]); assert.equal(t.via, "openai/gpt-oss-120b"); assert.equal(asked.length, 2); assert.equal(t.ops[0].action, "set"); }
-globalThis.fetch = async () => ({ ok: false, status: 429 });
+globalThis.fetch = async () => ({ ok: false, status: 429 }); wakeAll();
 assert.equal((await P.parse("two kilo rice")).via, "rules(fallback)");
+// several keys: the best model on every key first, a spent or wrong key is left alone for a while, and no key is ever logged
+{ const { groq } = await import("../src/groq.js"), calls = [], logs = [], warn = console.warn; console.warn = (...a) => logs.push(a.join(" ")); wakeAll();
+  Object.assign(process.env, { GROQ_API_KEY: "k-spent", GROQ_API_KEYS: "k-wrong, k-good,k-spent" });
+  globalThis.fetch = async (u, o) => { const key = o.headers.Authorization.slice(7), { model: m } = JSON.parse(o.body); calls.push(key + " " + m.split("/")[1]); return key === "k-good" ? { ok: true, json: async () => ({ choices: [{ message: { content: "hi" } }] }) } : { ok: false, status: key === "k-spent" ? 429 : 401 }; };
+  assert.equal((await groq(() => ({}))).model, "openai/gpt-oss-20b"); assert.deepEqual(calls, ["k-spent gpt-oss-20b", "k-wrong gpt-oss-20b", "k-good gpt-oss-20b"]);
+  calls.length = 0; await groq(() => ({})); assert.deepEqual(calls, ["k-good gpt-oss-20b"], "straight to the one that works");
+  calls.length = 0; globalThis.fetch = async (u, o) => { calls.push(JSON.parse(o.body).model); throw new Error("no network"); }; wakeAll(); await assert.rejects(groq(() => ({}))); assert.equal(calls.length, 9);
+  assert.ok(logs.length && !logs.some((l) => /k-(spent|wrong|good)/.test(l))); console.warn = warn; wakeAll(); delete process.env.GROQ_API_KEYS; }
 globalThis.fetch = realFetch;
 console.log("agent ok");
 // replies say what changed; small talk can never state a figure
@@ -48,7 +56,7 @@ console.log("agent ok");
   assert.equal(guard(JSON.stringify({ ops: [], chat: "Rice is 10 rupees today!" })).chat, "");
   assert.equal(guard(JSON.stringify({ ops: [], chat: "Hello! What can I get you?" })).chat, "Hello! What can I get you?"); }
 // a question never changes the order, even when the model says it should
-{ const P = await import("../src/parser.js"), real = globalThis.fetch; process.env.PARSER = "groq";
+{ const P = await import("../src/parser.js"), real = globalThis.fetch; process.env.PARSER = "groq"; wakeAll();
   globalThis.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: model([["add", "milk", 1]]) } }] }) });
   const q = await P.parse("Do you have milk?"); assert.deepEqual(q.ops, []); assert.deepEqual(q.priceAsked, ["milk"]);
   assert.equal((await P.parse("Do you have milk? Add one.")).ops.length, 1);

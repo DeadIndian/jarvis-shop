@@ -91,7 +91,6 @@ That file has the common ones; add any other from the tables below.
 | `GROQ_API_KEYS` | Groq | more keys (comma separated), used when the first is spent. Check them with `node --env-file=.env scripts/check-groq.mjs` |
 | `LLAMA_KEY` | your own model server | needed only if that server asks for a key |
 | `EMAIL_IMAP_USER`, `EMAIL_IMAP_PASS` | your mailbox | real payments, with `PAYMENT_MODE=email` (Gmail needs an app password) |
-| `EXOTEL_SID`, `EXOTEL_API_KEY`, `EXOTEL_API_TOKEN` | Exotel | text messages, with `SMS_PROVIDER=exotel` |
 
 ### Secrets you choose
 | Variable | Purpose |
@@ -130,9 +129,7 @@ That file has the common ones; add any other from the tables below.
 | `PHONE_SHOP` | send every phone order to this shop code |
 | `PHONE_AGENT_NUMBER`, `PUBLIC_URL` | number owners forward calls to; public app address |
 | `PHONE_LEAD_MIN` | minutes before pickup that cooking starts (`30`) |
-| `PHONE_PAY` | `link` to text callers a payment link |
-| `SMS_PROVIDER` | `mock` (default, only logs) or `exotel` |
-| `EXOTEL_SENDER`, `EXOTEL_HOST`, `EXOTEL_DLT_ENTITY_ID`, `EXOTEL_DLT_TEMPLATE_ID`, `SMS_PAY_TEMPLATE` | Exotel sender and Indian SMS registration details |
+| `PHONE_PAY` | pay-first shops send callers the payment link and QR on WhatsApp, if they messaged the shop in the last 24 hours; `counter` has all of them pay at pickup |
 | `SIGNUPS_PER_HOUR` | new shops allowed per address (`10`) |
 | `TENANT_IDLE_MS` | unload an unused shop from memory after this long (`900000`) |
 | `TRUST_PROXY` | set to `1` behind a reverse proxy |
@@ -267,7 +264,7 @@ npm test      # offline tests: order flow, kitchen, many shops, phone and WhatsA
 ### Project layout
 | Path | Contents |
 |---|---|
-| `server.js`, `src/` | server: orders, kitchen scheduling, parser, speech, payment and SMS adapters, phone tools |
+| `server.js`, `src/` | server: orders, kitchen scheduling, parser, speech, payment and WhatsApp adapters, phone tools |
 | `web/` | web app (React + TypeScript + Vite): Onboarding, Counter, Kitchen, Owner, Admin. `npm run dev:web` for the dev server, `npm run build:web` to build into `web/dist` (the Docker image does this itself) |
 | `android/` | native Android app |
 | `profiles/` | shop types |
@@ -279,4 +276,4 @@ npm test      # offline tests: order flow, kitchen, many shops, phone and WhatsA
 
 **Simulated:** payments.
 
-**Not yet:** real SMS, a verified WhatsApp Business number, spoken reviews, the same dish batched across orders.
+**Not yet:** a verified WhatsApp Business number, spoken reviews, the same dish batched across orders.

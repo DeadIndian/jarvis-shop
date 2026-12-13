@@ -25,7 +25,6 @@ import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LA
 import { ask, llmProvider } from "./src/llm.js";
 import { parse, applyTurn, notices, changes, primary as parserName } from "./src/parser.js";
 import { fmtClock } from "./src/telephony.js";
-import { recentSms, smsProvider } from "./src/sms.js";
 import { say, replyLang, answerIn } from "./src/phrases.js";
 import { estimateCart, etaAll, etaView, queueSummary, trackView, forecast } from "./src/eta.js";
 import { queue as planQueue } from "./src/plan.js";
@@ -299,7 +298,6 @@ async function app(req, res, url, role, who) {
     }
 
     // owner: this shop's code (to pair more devices), plan limits and today's usage
-    if (url.pathname === "/api/phone/sms") return json(res, 200, { provider: smsProvider(), messages: recentSms(menu.shop) });
     if (url.pathname === "/api/shop-info") { const meta = isMulti() ? getShop(cur().id) : null, selfPath = isMulti() ? (meta?.code ? `/order/${meta.code}` : null) : "/order/-";
       // the customer's order page as a QR, at the address this owner is using
       const origin = url.searchParams.get("origin") || "", selfQr = selfPath && /^https?:\/\/[^\s\/?#]{1,200}$/.test(origin) ? await QRCode.toDataURL(origin + selfPath, { width: 800, margin: 2 }) : null;
@@ -338,7 +336,7 @@ const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 const clientIp = (req) => (LOCAL.has(req.socket.remoteAddress) && req.headers["cf-connecting-ip"]) || (process.env.TRUST_PROXY ? String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() : "") || req.socket.remoteAddress || "?";
 const summary = (id) => { const t = tenants.get(id), st = t || loadState(id) || {}, d0 = new Date().setHours(0, 0, 0, 0), list = (t ? t.orders : st.orders) || [], today = list.filter((o) => (o.paidAt || o.createdAt) >= d0 && o.status !== "cancelled");
   return { ordersToday: today.length, revenueToday: today.filter((o) => o.paidAt).reduce((s, o) => s + o.total, 0), ordersTotal: list.length, usage: (t ? t.usage : st.usage) || {}, loaded: !!t }; };
-// ---- pay link (opened from the SMS): no login, the signed token names the shop and the order. PAYMENT_MODE=mock shows a simulated checkout; email shows the UPI QR and waits for the bank's credit mail.
+// ---- pay link (sent on WhatsApp): no login, the signed token names the shop and the order. PAYMENT_MODE=mock shows a simulated checkout; email shows the UPI QR and waits for the bank's credit mail.
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const payPage = (res, code, inner) => { res.writeHead(code, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer" });
   res.end(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pay for your order</title><style>
@@ -361,9 +359,7 @@ async function payRoute(req, res, p) {
       if (isMock()) o.mockPaid = true;                                                     // demo checkout: the button is the payment
       let paidOk = false; try { paidOk = await verifyPaid(o); } catch (e) { console.log(`[pay] ${e.message}`); return json(res, 502, { ok: false, error: "Could not check the payment just now. Try again in a moment." }); }
       if (!paidOk) return json(res, 402, { ok: false, error: isMock() ? "payment not confirmed" : "Payment not received yet. It can take a minute after you pay." });
-      if (o.status === "ready") { settle(o, "upi"); emit("update"); return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin }); }   // the bill of an order paid on collection
-      markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
-      await voiceHooks.onOrder(t, o); notifyPaid(o);                                                    // tells the kitchen now, or schedules it if pickup is later
+      await paid(t, o);
       return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin });
     }
     if (o.status === "cancelled") return payPage(res, 410, "<h1>Link expired</h1><p class='mut'>This order was not paid in time and was cancelled. Please call the shop again.</p>");
@@ -564,6 +560,12 @@ const shopTenant = (code) => {
   if (!t.hooks.ready) wire(t);
   return t;
 };
+/** Money has arrived for an order paid away from the counter. */
+async function paid(t, o) {
+  if (o.status === "ready") { settle(o, "upi"); emit("update"); return; }                            // the bill of an order paid on collection
+  markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
+  await voiceHooks.onOrder(t, o); notifyPaid(o);                                                     // tells the kitchen now, or schedules it if pickup is later
+}
 const voiceHooks = {
   tenantFor: async (code) => {
     code = process.env.PHONE_SHOP || code;      // send every phone order to this shop, whatever code the voice agent sends
@@ -580,6 +582,12 @@ attachVoice(voiceServer, voiceHooks);
 if (isMulti()) setInterval(() => { const idle = +process.env.TENANT_IDLE_MS || 15 * 60e3; for (const [id, t] of tenants) if (Date.now() - t.lastUsed > idle && t.clients.size === 0 && !runIn(t, () => orders.some((o) => o.status === "scheduled"))) unloadTenant(id); }, 60e3).unref();   // a shop with phone orders waiting stays loaded so they start on time
 // Start scheduled phone orders when their time comes: put them in the kitchen and remind everyone.
 setInterval(() => { for (const t of tenants.values()) runIn(t, () => { if (expireUnpaidPhone().length) emit("update"); const due = startDue(); if (!due.length) return; for (const o of due) emit("reminder", { order: view(o), lang: KITCHEN_LANG, text: say(KITCHEN_LANG).phoneRemind(o.number, fmtClock(o.pickupAt)) }); dispatch(); }); }, 15000).unref();
+// A QR scanned straight from a WhatsApp chat opens no page that would ask whether it was paid, so real UPI payments are checked here.
+if (isEmail()) setInterval(() => { for (const t of tenants.values()) runIn(t, async () => {
+  for (const o of orders.filter((x) => x.wa && x.payPaise && !x.paidAt && (x.status === "awaiting_payment" || (x.status === "ready" && owesAtPickup(x))))) {
+    try { if (await verifyPaid(o) && !o.paidAt) await paid(t, o); } catch (e) { console.log(`[pay] ${e.message}`); }
+  }
+}); }, 5000).unref();
 // shops with orders booked for later are loaded at boot, so they still start on time after a restart
 if (isMulti()) for (const s of listShops()) if (loadState(s.id)?.orders?.some((o) => o.status === "scheduled")) shopTenant(s.code);
 // load the shops that take phone orders at boot, so orders scheduled before a restart still start on time

@@ -20,6 +20,8 @@ export function primary() { return process.env.PARSER || (process.env.GROQ_API_K
 const FINISH = "(?:that['’]?s (?:all|it|enough)|that is (?:all|it|enough)|that(?:['’]ll| will) be all|nothing (?:else|more)|no more|(?:i )?(?:don['’]?t|do not) (?:want|need) any(?:thing(?: else| more)?| more))", TAIL = "(?:[\\s,.!]+(?:thank you|thanks|please))?[\\s.!]*$";
 const ENDS_FINISHED = new RegExp("\\b" + FINISH + TAIL, "i");
 const ENDS_BAS = /[,.।]\s*(?:bas|बस|ante|అంతే)[\s.!।]*$/i;          // Hindi and Telugu "that's all", at the end of a sentence
+/** The whole sentence says they are done ordering. */
+export const isFinished = (text) => ONLY_FINISHED.test(text);
 const ONLY_FINISHED = new RegExp("^\\s*(?:(?:ok|okay|yes|no)[\\s,.!]+)?(?:" + FINISH + "|i['’]?m done|done)" + TAIL, "i");
 
 // "Do you have milk?" or "how much is rice?" asks; it never orders, whatever the model makes of it

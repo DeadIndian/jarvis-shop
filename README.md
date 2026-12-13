@@ -111,6 +111,7 @@ That file has the common ones; add any other from the tables below.
 | `SHOP` | shop type in one-shop mode: `canteen`, `tiffin`, `restaurant` or `kirana` |
 | `PARSER` | order parser: `groq`, `llama`, `ollama`, `sarvam` or `rules` (chosen from the keys and addresses set) |
 | `COPILOT_LLM` | model for owner questions (chosen the same way) |
+| `AGENT` | `off` replaces the conversational counter agent with the one-shot parser (see `docs/AGENT.md`) |
 | `GROQ_MODEL`, `GROQ_URL` | Groq model (`openai/gpt-oss-20b`) and API address |
 | `LLAMA_URL` | address of a llama.cpp model server |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | address and model for Ollama |

@@ -6,10 +6,10 @@ import { audioContext, isSpeaking, stopSpeaking, toWav, watchSpeaking } from "./
 export const CALL = {
   speech: 0.5, silence: 0.35,     // how sure the model must be that a 32 ms frame is / is no longer speech
   confirmMs: 200,                 // shorter than this is a clink, not speech
-  pauseMs: 700,                   // this much quiet ends the sentence
+  pauseMs: 1000,                  // this much quiet ends the sentence
   preRollMs: 500,                 // kept from before speech was noticed, so the first word is whole
   // to interrupt a reply: speech loud enough to be near the mic, or louder sound that may be speech (the first syllable scores low)
-  talkOver: 0.5, talkOverLevel: 0.03, talkOverMaybe: 0.1, talkOverLoud: 0.1, talkOverMs: 120,
+  talkOver: 0.7, talkOverLevel: 0.04, talkOverMaybe: 0.3, talkOverLoud: 0.12, talkOverMs: 400,   // a cough or a neighbour must not stop it
   echoMs: 300,
 };
 
@@ -49,9 +49,10 @@ export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
       // Sound that began while the app was talking and died with it is usually the app's own voice leaking into the mic.
       // Below the level of talking over it, it certainly is.
       const echo = duringReply && (isSpeaking() || performance.now() - quietSince < CALL.pauseMs + CALL.echoMs);
-      cut = false;
-      if (echo && !loud) return;
-      on.utterance(toWav(audio, 16000), echo);
+      // They talked long and clearly enough to stop the reply: that is them, and whatever they said counts.
+      const took = cut; cut = false;
+      if (echo && !loud && !took) return;
+      on.utterance(toWav(audio, 16000), echo && !took);
     },
   });
   forget = () => (vad as unknown as { frameProcessor?: { modelResetFunc?: () => void } }).frameProcessor?.modelResetFunc?.();

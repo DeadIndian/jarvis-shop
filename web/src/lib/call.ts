@@ -21,7 +21,7 @@ export type CallEvents = { hearing: (on: boolean) => void; utterance: (wav: stri
 export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
   const ctx = audioContext(); await ctx.resume();
   let duringReply = false, over = 0, quietSince = 0, cut = false;
-  let loud = false;                 // this sound was, at some moment, surely someone talking near the mic
+  let inSpeech = false, loud = false; // this sound was, at some moment, surely someone talking near the mic
   const unwatch = watchSpeaking((s) => { if (!s) quietSince = performance.now(); });
   // The detector remembers what it heard before, and over a long call that makes it score clear speech too low to notice.
   // So it starts afresh after every second of quiet.
@@ -38,13 +38,15 @@ export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
       calm = p.isSpeech < 0.1 && level < CALL.talkOverLevel ? calm + ms : 0; if (calm >= 1000) { calm = 0; forget(); }
       const near = (p.isSpeech > CALL.talkOver && level > CALL.talkOverLevel) || (p.isSpeech > CALL.talkOverMaybe && level > CALL.talkOverLoud);
       if (near) loud = true;
-      if (!isSpeaking()) { over = 0; return; }
+      // only while the model is inside an utterance, so that every cut is followed by one (or a misfire) to account for it
+      if (!isSpeaking() || !inSpeech) { over = 0; return; }
       over = near ? over + ms : Math.max(0, over - ms);
       if (over >= CALL.talkOverMs) { over = 0; cut = true; stopSpeaking(); console.log(`interrupted: reply stopped after ${CALL.talkOverMs} ms of speech`); }
     },
-    onSpeechStart: () => { loud = false; duringReply = isSpeaking(); on.hearing(true); },
-    onVADMisfire: () => { on.hearing(false); if (cut) on.lost(); cut = false; },
+    onSpeechStart: () => { inSpeech = true; loud = false; duringReply = isSpeaking(); on.hearing(true); },
+    onVADMisfire: () => { inSpeech = false; on.hearing(false); if (cut) on.lost(); cut = false; },
     onSpeechEnd: (audio) => {
+      inSpeech = false;
       on.hearing(false);
       // Sound that began while the app was talking and died with it is usually the app's own voice leaking into the mic.
       // Below the level of talking over it, it certainly is.

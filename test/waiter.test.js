@@ -1,5 +1,5 @@
 // The counter agent against a scripted model: its tools change the real cart, the conversation is kept, and the rules
-// that do not depend on the model hold (no order without a heard read-back; the parser takes over when models are down).
+// that do not depend on the model hold (no order with unheard changes; the parser takes over when models are down).
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtempSync } from "node:fs"; import { tmpdir } from "node:os"; import { join } from "node:path";
@@ -42,25 +42,21 @@ script = ["That is only 999 rupees."];
 r = await say("is it cheap?");
 assert.ok(!r.reply.includes("999"));
 
-// send_order without a read-back reads it back instead
+// they have been told what is in the cart: the agent's send_order places it at once
 script = [[["send_order"]]];
-r = await say("just send it quickly");
+assert.equal((await say("bill it")).action, "place");
+
+// changed since they were last told (added and billed in one breath): read out once, then placed
+script = [[add("samosa", 1), ["send_order"]]];
+r = await say("one samosa and bill it");
 assert.equal(r.action, "none");
 assert.equal(r.ask, d.rev);
-assert.equal((await say("yes", { heard: d.rev })).action, "place");
-
-// any words for yes: the model judges, but only a heard read-back can be confirmed
 script = [[["send_order"]]];
-await say("that's all");
 assert.equal((await say("go for it boss", { heard: d.rev })).action, "place");
 
-// after the agent asks something new, "yes" answers that, not the read-back
-await say("that's all");
-script = ["Would you like a samosa too?"];
-await say("what goes well with chai", { heard: d.rev });
-script = [[add("samosa", 1)], "One Samosa added."];
+// no keyword shortcut: the agent decides what "yes" answers
+script = [[add("samosa", 1)], "One more Samosa added."];
 assert.equal((await say("yes", { heard: d.rev })).action, "none");
-assert.ok(d.cart.some((c) => c.id === "samosa"));
 
 // talk that is not for us: silence, and it is not remembered
 const before = d.chat.length, had = JSON.stringify(d.cart);

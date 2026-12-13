@@ -8,17 +8,24 @@ export const CALL = {
   confirmMs: 200,                 // shorter than this is a clink, not speech
   pauseMs: 700,                   // this much quiet ends the sentence
   preRollMs: 500,                 // kept from before speech was noticed, so the first word is whole
-  talkOver: 0.8, talkOverLevel: 0.03, talkOverMs: 200,   // to interrupt a reply: surely speech, loud enough, long enough
+  // to interrupt a reply: speech loud enough to be near the mic, or louder sound that may be speech (the first syllable scores low)
+  talkOver: 0.5, talkOverLevel: 0.03, talkOverMaybe: 0.1, talkOverLoud: 0.1, talkOverMs: 120,
   echoMs: 300,
 };
 
-export type CallEvents = { hearing: (on: boolean) => void; utterance: (wav: string) => void; level: (v: number) => void };
+// `over`: it may be the app's own voice leaking into the mic, so only a clear "yes", "no" or "wait" in it counts.
+// `lost`: a reply was cut short by something that turned out not to be speech.
+export type CallEvents = { hearing: (on: boolean) => void; utterance: (wav: string, over: boolean) => void; lost: () => void; level: (v: number) => void };
 
 /** Opens the microphone. The returned function hangs up (anything already said is still delivered). */
 export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
   const ctx = audioContext(); await ctx.resume();
-  let duringReply = false, over = 0, quietSince = 0;
+  let duringReply = false, over = 0, quietSince = 0, cut = false;
+  let loud = false;                 // this sound was, at some moment, surely someone talking near the mic
   const unwatch = watchSpeaking((s) => { if (!s) quietSince = performance.now(); });
+  // The detector remembers what it heard before, and over a long call that makes it score clear speech too low to notice.
+  // So it starts afresh after every second of quiet.
+  let calm = 0, forget = () => {};
   const vad = await MicVAD.new({
     audioContext: ctx, model: "v5", baseAssetPath: "/vad/", onnxWASMBasePath: "/vad/", startOnLoad: false,
     positiveSpeechThreshold: CALL.speech, negativeSpeechThreshold: CALL.silence,
@@ -28,19 +35,26 @@ export async function openCall(on: CallEvents): Promise<() => Promise<void>> {
       let sum = 0; for (const x of frame) sum += x * x;
       const level = Math.sqrt(sum / frame.length), ms = frame.length / 16;
       on.level(level);
+      calm = p.isSpeech < 0.1 && level < CALL.talkOverLevel ? calm + ms : 0; if (calm >= 1000) { calm = 0; forget(); }
+      const near = (p.isSpeech > CALL.talkOver && level > CALL.talkOverLevel) || (p.isSpeech > CALL.talkOverMaybe && level > CALL.talkOverLoud);
+      if (near) loud = true;
       if (!isSpeaking()) { over = 0; return; }
-      over = p.isSpeech > CALL.talkOver && level > CALL.talkOverLevel ? over + ms : Math.max(0, over - ms);
-      if (over >= CALL.talkOverMs) { over = 0; stopSpeaking(); console.log(`interrupted: reply stopped after ${CALL.talkOverMs} ms of speech`); }
+      over = near ? over + ms : Math.max(0, over - ms);
+      if (over >= CALL.talkOverMs) { over = 0; cut = true; stopSpeaking(); console.log(`interrupted: reply stopped after ${CALL.talkOverMs} ms of speech`); }
     },
-    onSpeechStart: () => { duringReply = isSpeaking(); on.hearing(true); },
-    onVADMisfire: () => on.hearing(false),
+    onSpeechStart: () => { loud = false; duringReply = isSpeaking(); on.hearing(true); },
+    onVADMisfire: () => { on.hearing(false); if (cut) on.lost(); cut = false; },
     onSpeechEnd: (audio) => {
       on.hearing(false);
-      // Sound that began while the app was talking and died with it is the app's own voice leaking into the mic.
-      if (duringReply && (isSpeaking() || performance.now() - quietSince < CALL.pauseMs + CALL.echoMs)) return;
-      on.utterance(toWav(audio, 16000));
+      // Sound that began while the app was talking and died with it is usually the app's own voice leaking into the mic.
+      // Below the level of talking over it, it certainly is.
+      const echo = duringReply && (isSpeaking() || performance.now() - quietSince < CALL.pauseMs + CALL.echoMs);
+      cut = false;
+      if (echo && !loud) return;
+      on.utterance(toWav(audio, 16000), echo);
     },
   });
+  forget = () => (vad as unknown as { frameProcessor?: { modelResetFunc?: () => void } }).frameProcessor?.modelResetFunc?.();
   await vad.start();
   return async () => { try { await vad.pause(); await vad.destroy(); } finally { unwatch(); } };
 }

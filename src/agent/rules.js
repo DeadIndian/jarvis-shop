@@ -13,9 +13,17 @@ function toUnit(n, u, item) {
   if (["g", "gm", "gram"].includes(u) || u === "ml") return item.unit === "kg" || item.unit === "litre" ? n / 1000 : n;
   return n;
 }
+const REQUEST = /(?:,\s*)?(?:\b(?:and\s+)?(\d+|one|two|three|four|five|all|both)\s+(?:of (?:them|those)\s+)?)?\b(without|with no|no|with extra|extra)\s+([a-z]+)/g;
 export function rulesParse(text, cart = []) {
-  const t = text.toLowerCase(), items = {}, note = {};
+  const items = {}, note = {}, asks = [];
   const pairs = menu.items.flatMap((m) => [m.name, ...m.aliases].map((a) => ({ m, a: a.toLowerCase() }))).sort((x, y) => y.a.length - x.a.length);
+  const isItem = (w) => pairs.some(({ a }) => a === w || a + "s" === w);
+  // special requests are taken out first ("one without onion"), so that they are not read as quantities or removals
+  const t = text.toLowerCase().replace(REQUEST, (all, n, how, what, at) => {
+    if (isItem(what)) return /^(no|without)$/.test(how) ? all.replace(/\b(no|without)\b/, "remove") : all;
+    if (/^(more|thanks|thank|that|it|problem|need|other)$/.test(what)) return all;
+    asks.push({ at, n: NUM[n] || Number(n) || 0, text: `${how.replace(/^(no|with no)$/, "without").replace(/^with extra$/, "extra")} ${what}` }); return " ".repeat(all.length);
+  });
   const used = [], hits = [];
   for (const { m, a } of pairs) {
     if (m.id in items) continue;
@@ -23,8 +31,9 @@ export function rulesParse(text, cart = []) {
     const s0 = mm.index, e0 = s0 + mm[0].length; if (used.some(([x, y]) => s0 < y && e0 > x)) continue; used.push([s0, e0]);
     const b = BEFORE.exec(t.slice(Math.max(0, s0 - 40), s0)), f = !b && AFTER.exec(t.slice(e0, e0 + 30));
     const g = b || f; const q = g ? toUnit(isNaN(+g[1]) ? NUM[g[1]] : +g[1], g[2], m) : null;
-    items[m.id] = q == null ? null : Math.round(q * 100) / 100; const n = (b && b[3]) || ADJ_BEFORE.exec(t.slice(Math.max(0, s0 - 16), s0))?.[1] || ADJ_AFTER.exec(t.slice(e0, e0 + 24))?.[1]; if (n) note[m.id] = n; hits.push(m.id);
+    items[m.id] = q == null ? null : Math.round(q * 100) / 100; const n = (b && b[3]) || ADJ_BEFORE.exec(t.slice(Math.max(0, s0 - 16), s0))?.[1] || ADJ_AFTER.exec(t.slice(e0, e0 + 24))?.[1]; if (n) note[m.id] = n; hits.push({ id: m.id, at: s0 });
   }
+  const wants = {}; for (const a of asks) { const it = hits.filter((h) => h.at < a.at).sort((x, y) => y.at - x.at)[0] || hits[0]; if (it) wants[it.id] = a; }
   const turn = emptyTurn(), found = Object.keys(items);
   const reducing = /\b(reduce|decrease|subtract|less)\b/.test(t), removing = /\b(remove|cancel|delete|take out|without)\b/.test(t);
   const setting = /\b(make (it|that)|change|should be|instead|only)\b/.test(t), asking = /\b(price|cost|rate|how much)\b/.test(t);
@@ -34,7 +43,7 @@ export function rulesParse(text, cart = []) {
     const qty = items[id], have = cart.some((c) => c.id === id);
     if (asking && qty == null) turn.priceAsked.push(id);
     else if (reducing || removing) turn.ops.push({ action: qty == null && removing ? "remove" : "reduce", id, qty: qty ?? 1, note: "" });
-    else turn.ops.push({ action: setting && have && qty != null ? "set" : "add", id, qty: qty ?? 1, note: note[id] || "" });
+    else turn.ops.push({ action: setting && have && qty != null ? "set" : "add", id, qty: qty ?? 1, note: wants[id]?.text || note[id] || "", noteQty: wants[id]?.n || 0 });
   }
   // "make it three": no item named, so it means the last line of the cart
   const n = !found.length && setting && cart.length && new RegExp(QTY).exec(t.replace(/^.*?\b(make (it|that)|change (it|that)( to)?|should be)\b/, ""));

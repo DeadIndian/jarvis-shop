@@ -56,11 +56,11 @@ export const issue = (shopId, role, days = 30) => { const p = b64(JSON.stringify
 /** Signed, stateless link token for paying one order: no login needed, valid only for that shop + order. */
 export const payToken = (shopId, orderId) => { const p = b64(JSON.stringify({ s: shopId, o: orderId })); return p + "." + mac("pay." + p); };
 /** Signed start-of-ordering stamp for the self-order page: proves when this customer began, so the time limit cannot be dodged by the browser. */
-export const selfToken = (shopId, t = Date.now(), x = 0) => { const p = b64(JSON.stringify({ s: shopId, t, ...(x ? { x: 1 } : {}) })); return p + "." + mac("self." + p); };
+export const selfToken = (shopId, t = Date.now(), x = 0, n = randomBytes(6).toString("hex")) => { const p = b64(JSON.stringify({ s: shopId, t, n, ...(x ? { x: 1 } : {}) })); return p + "." + mac("self." + p); };
 export function verifySelf(token) {
   const [p, sig] = String(token || "").split("."); if (!p || !sig) return null;
   const want = mac("self." + p); if (sig.length !== want.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(want))) return null;
-  try { const d = JSON.parse(Buffer.from(p, "base64url").toString()); return d.s && d.t ? { shop: d.s, at: d.t, ext: !!d.x } : null; } catch { return null; }
+  try { const d = JSON.parse(Buffer.from(p, "base64url").toString()); return d.s && d.t ? { shop: d.s, at: d.t, ext: !!d.x, id: d.n || String(d.t) } : null; } catch { return null; }
 }
 export function verifyPayToken(token) {
   const [p, sig] = String(token || "").split("."); if (!p || !sig) return null;
@@ -75,7 +75,7 @@ export function verify(token) {
 
 // ---- what each role may call (owner = everything)
 const RULES = {
-  counter: [["*", "/api/config"], ["POST", "/api/turn"], ["POST", "/api/checkout"], ["*", "/api/order/"], ["GET", "/api/kitchen"], ["POST", "/api/tts"], ["POST", "/api/confirm"], ["GET", "/api/events"], ["POST", "/api/deliver"]],
+  counter: [["*", "/api/config"], ["POST", "/api/turn"], ["POST", "/api/cart"], ["POST", "/api/checkout"], ["*", "/api/order/"], ["GET", "/api/kitchen"], ["POST", "/api/tts"], ["POST", "/api/confirm"], ["GET", "/api/events"], ["POST", "/api/deliver"]],
   kitchen: [["*", "/api/config"], ["GET", "/api/kitchen"], ["POST", "/api/ready"], ["POST", "/api/deliver"], ["POST", "/api/soldout"], ["*", "/api/chefs/"], ["POST", "/api/line/"], ["POST", "/api/order/"], ["POST", "/api/tts"], ["GET", "/api/events"]],
 };
 export function can(role, method, path) {

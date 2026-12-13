@@ -6,8 +6,9 @@ import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
 import { base, get, post } from "../lib/api";
-import { say, speakText, watchSpeaking } from "../lib/audio";
-import { LANGS, canStream, keepTaps } from "../lib/cart";
+import { say, speakText } from "../lib/audio";
+import { LANGS } from "../lib/cart";
+import { useTalk } from "../lib/talk";
 import { fmtQty, unitPrice } from "../lib/units";
 import type { CartItem, Config, Dict, Eta, Line, MenuItem, Order, Queue } from "../lib/types";
 
@@ -17,6 +18,7 @@ type Modal =
   | { k: "handover"; order: Order };
 
 const ORDER_STATE: Record<string, [string, string, string?]> = { ready: ["Ready: collect at the counter", "success", "checkCircle"], delivered: ["Collected", "success", "checkCircle"], scheduled: ["Booked for later", "info"] };
+const newDraft = () => crypto.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");   // randomUUID needs https
 const pickupCode = (pin?: string) => pin ? <div><div className="small muted">Pickup code</div><div className="display">{pin}</div></div> : null;
 
 export function Counter() { return <Shell role="counter" className="counter">{() => <CounterBody />}</Shell>; }
@@ -24,20 +26,21 @@ export function Counter() { return <Shell role="counter" className="counter">{()
 function CounterBody() {
   const { show, clear, setShop } = useShell(), { askText } = useDialogs();
   const [cfg, setCfg] = useState<Config>({ menu: { shop: "Chitragupta", items: [] }, mock: true, profile: { payWhen: "before", words: {} } });
-  // cartRef is the cart as it is right now, so a request never sends (or overwrites) an older one
-  const cartRef = useRef<CartItem[]>([]), pending = useRef<Promise<unknown>>(Promise.resolve()), [cart, setCartState] = useState<CartItem[]>([]);
-  const setCart = useCallback((u: CartItem[] | ((cur: CartItem[]) => CartItem[])) => { cartRef.current = typeof u === "function" ? u(cartRef.current) : u; setCartState(cartRef.current); }, []);
   const [picked, setPicked] = useState(() => localStorage.getItem("counterlang") || "");   // "" = follow what is spoken
-  const [lang, setLang] = useState(picked || "en-IN"), [talk, setTalk] = useState<{ me?: boolean; text: string }[]>([]);
-  const [phase, setPhase] = useState("idle"), [speaking, setSpeaking] = useState(false), greeting = useRef<{ text: string; audio: string | null; lang: string } | null>(null);
-  const hearing = useRef(false), waiting = useRef(0), placed = useRef(false);
-  // confirmations held back because the customer was speaking; they are said as soon as there is quiet
-  const unsaid = useRef<string[]>([]), lastId = useRef(""), tapped = useRef<{ before: CartItem[]; timer: number } | null>(null);
+  const [lang, setLang] = useState(picked || "en-IN");
+  const greeting = useRef<{ text: string; audio: string | null; lang: string } | null>(null);
+  // the order being taken is kept by the server under this name; talking and tapping both change it there
+  const draft = useRef<string>(newDraft());
   const [fresh, setFresh] = useState<string[]>([]), freshTimer = useRef(0);
-  useEffect(() => watchSpeaking(setSpeaking), []);
   const [ready, setReady] = useState<Order[]>([]), [modal, setModal] = useState<Modal | null>(null), [checkingOut, setCheckingOut] = useState(false);
   const [table, setTable] = useState(""), [textOpen, setTextOpen] = useState(false), [text, setText] = useState("");
-  const scrollRef = useRef<HTMLElement>(null), anchor = useRef<{ id: string; top: number } | null>(null);
+  const scrollRef = useRef<HTMLElement>(null), tableRef = useRef(table); tableRef.current = table;
+  const live = useTalk({ lang, picked, speakTaps: true, lines: 4, closed: checkingOut || modal?.k === "pay", audioBase: base(), onError: show,
+    send: (path, body) => post("/api" + path, { draft: draft.current, table: tableRef.current, ...body }),
+    onReply: (r, before) => { clear(); setLang(r.lang || lang); mark(before, r.cart || []); if (r.limited) show(r.reply); scrollRef.current?.scrollTo({ top: 0 }); console.log("reply", r.timings); },
+    onPlaced: (p, r) => { if (p.order.status === "awaiting_payment") return; reset(); setModal({ k: "sent", order: p.order, pin: p.pin }); loadReady(); say(r.audio, r.reply, r.lang, r.audioUrl ? base() + r.audioUrl : undefined); } });
+  const { cart, talk, phase, speaking } = live;
+  const anchor = useRef<{ id: string; top: number } | null>(null);
   const after = cfg.profile?.payWhen === "after", [queue, setQueue] = useState<Queue | null>(null);
   const item = useCallback((id: string) => cfg.menu.items.find((x) => x.id === id), [cfg]);
 
@@ -66,95 +69,39 @@ function CounterBody() {
     const card = scrollRef.current.querySelector(`[data-add="${CSS.escape(a.id)}"]`); if (card) scrollRef.current.scrollTop += card.getBoundingClientRect().top - a.top;
   }, [cart]);
 
-  // taps are confirmed too, once the finger has stopped
-  const confirmTaps = () => {
-    const t = (tapped.current ||= { before: cartRef.current, timer: 0 });
-    clearTimeout(t.timer);
-    t.timer = window.setTimeout(async () => {
-      tapped.current = null; mark(t.before, cartRef.current);
-      try {
-        const r = await post("/api/confirm", { before: t.before, cart: cartRef.current, lang });
-        if (!r.text) return;
-        addTalk({ text: r.text });
-        if (hearing.current || waiting.current) unsaid.current.push(r.text); else say(r.audio, r.text, lang);
-      } catch { /* the screen already shows it */ }
-    }, 800);
-  };
-  const change = (id: string, delta: number) => {
-    confirmTaps();
-    setCart((cur) => {
-      const old = cur.find((c) => c.id === id), qty = Math.round(((old?.qty || 0) + delta) * 100) / 100;
-      if (qty <= 0) return cur.filter((c) => c.id !== id);
-      return old ? cur.map((c) => (c.id === id ? { ...c, qty } : c)) : [...cur, { id, qty }];
-    });
-  };
-  const reset = useCallback(() => { setCart([]); setTalk([]); setTable(""); }, [setCart]);
-  const addTalk = (...lines: { me?: boolean; text: string }[]) => setTalk((t) => [...t, ...lines.filter((l) => l.text)].slice(-4));
+  const change = (id: string, delta: number) => live.tap(id, live.qty(id) + delta);
+  const clearLive = useRef(live.reset); clearLive.current = live.reset;
+  const reset = useCallback(() => { draft.current = newDraft(); clearLive.current(); setTable(""); }, []);   // the next customer gets a new draft
   // the welcome is fetched ahead, so that it plays the moment the call starts
   const shopName = cfg.menu.items.length ? cfg.menu.shop : "";
   useEffect(() => {
     if (!shopName) return;
-    const text = `Welcome to ${shopName}. What would you like?`;
     import("../lib/call").then((c) => c.preloadCall(), () => {});
-    post("/api/tts", { text, lang: "en-IN" }).then((r) => (greeting.current = { text, audio: r.audio, lang: "en-IN" }), () => {});
-  }, [shopName]);
-  // a picked language also changes the welcome
-  useEffect(() => {
-    if (!shopName || !picked) return;
-    post("/api/confirm", { welcome: true, lang: picked }).then((r) => { if (r.text) greeting.current = { text: r.text, audio: r.audio, lang: picked }; }, () => {});
+    const l = picked || "en-IN";
+    post("/api/confirm", { welcome: true, lang: l }).then((r) => { if (r.text) greeting.current = { text: r.text, audio: r.audio, lang: l }; }, () => {});
   }, [shopName, picked]);
-  const greet = () => { placed.current = false; const g = greeting.current; if (g && !cartRef.current.length && !talk.length) { addTalk(g); say(g.audio, g.text, g.lang); } };
   const addDish = (m: MenuItem) => {
     const card = scrollRef.current?.querySelector(`[data-add="${CSS.escape(m.id)}"]`); if (card) anchor.current = { id: m.id, top: card.getBoundingClientRect().top };
     change(m.id, m.step || 1);
   };
   async function editNote(id: string) {
     const c = cart.find((x) => x.id === id)!, n = await askText("Note for " + item(id)!.name, "Quality, brand, size…", c.note || "", { maxLength: "60" });
-    if (n !== null) setCart((cur) => cur.map((x) => (x.id === id ? { ...x, note: n.trim() || undefined } : x)));
+    if (n !== null) live.tap(id, c.qty, n.trim());
   }
 
-  // voice / text turns
-  // one request at a time, in the order spoken: each sends the cart the one before it produced
-  // Resolves when the reply arrives (it is then being spoken); false ends a live call (order placed, or something went wrong).
-  async function turn(payload: Dict) {
-    waiting.current++;
-    const run = pending.current.then(() => runTurn(payload)).catch(() => { show("Something went wrong. Please say it again."); return null; });
-    pending.current = run;
-    const done = await run.finally(() => waiting.current--);
-    return done ? done.again : false;
-  }
-  // light up the lines that just changed, and remember the latest one for "remove that"
+  // light up the lines that just changed
   const mark = (before: CartItem[], after: CartItem[]) => {
     const ids = after.filter((c) => { const was = before.find((b) => b.id === c.id); return !was || was.qty !== c.qty || was.note !== c.note; }).map((c) => c.id);
     if (!ids.length) return;
-    lastId.current = ids[ids.length - 1]; setFresh(ids); clearTimeout(freshTimer.current); freshTimer.current = window.setTimeout(() => setFresh([]), 4000);
+    setFresh(ids); clearTimeout(freshTimer.current); freshTimer.current = window.setTimeout(() => setFresh([]), 4000);
   };
-  const sayUnsaid = () => { if (!unsaid.current.length) return; const text = unsaid.current.join(" "); unsaid.current = []; speakText(text, lang); };
-  async function runTurn(payload: Dict) {
-    if (payload.audio && placed.current) return null;                        // the order has gone: ignore trailing speech
-    clear();
-    const sent = cartRef.current, asked = performance.now();
-    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang, picked, stream: canStream, last: lastId.current }); } catch { show("Can't reach the shop."); return null; }
-    if (r.error) { show(r.error); return null; }
-    if (payload.audio && !r.heard && !r.limited) return { again: true };     // only noise: keep listening
-    addTalk({ me: true, text: r.heard || "" }, { text: r.reply || "" }); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next); mark(sent, next);
-    if (r.limited) show(r.reply);
-    scrollRef.current?.scrollTo({ top: 0 }); console.log(`reply in ${Math.round(performance.now() - asked)} ms`, r.timings);
-    // never talk over the customer: if they have already said more, show this answer and speak the next one
-    if (hearing.current || waiting.current > 1) { if (r.brief) unsaid.current.push(r.brief); }
-    else if (unsaid.current.length) { const text = [...unsaid.current, r.reply].join(" "); unsaid.current = []; speakText(text, l); }
-    else say(r.audio, r.reply, l, r.audioUrl ? base() + r.audioUrl : undefined);
-    const ordering = r.action === "checkout" && next.some((c: CartItem) => item(c.id));
-    if (ordering) { placed.current = true; await checkout(next, l); }
-    return { again: !ordering && !r.limited };
-  }
 
   // checkout and payment. The page never decides that an order is paid: it polls the server, which asks the provider.
-  async function checkout(c: CartItem[] = cart, l = lang) {
-    if (!c.length || checkingOut || modal) return;
+  async function checkout() {
+    if (!cart.length || checkingOut || modal) return;
     setCheckingOut(true);
     try {
-      const r = await post("/api/checkout", { cart: c, lang: l, table }); if (r.error) return show(r.error);
+      await live.ready(); const r = await post("/api/checkout", { draft: draft.current, cart, lang, table }); if (r.error) return show(r.error);
       if (!r.payLater) return setModal({ k: "pay", order: r.order, qr: r.qr, payUrl: r.payUrl, estimate: r.estimate, billing: false });
       reset(); setModal({ k: "sent", order: r.order, pin: r.pin });   // pay-after shop: the slip is already with the team
     } catch { show("Can't reach the shop."); }
@@ -174,7 +121,7 @@ function CounterBody() {
               <div className="grow"><div className="label">{l.name}</div><button className="linebtn" onClick={() => editNote(l.id)}>{unitPrice(item(l.id)!)} · {l.note || "Add note"}</button></div>
               <div className="stepper"><button className="iconbtn" aria-label="Less" onClick={() => change(l.id, -(item(l.id)?.step || 1))}><Icon name="minus" /></button><b>{fmtQty(l.qty, l.unit)}</b><button className="iconbtn" aria-label="More" onClick={() => change(l.id, item(l.id)?.step || 1)}><Icon name="plus" /></button></div>
               <div className="amount">₹{l.amount}</div>
-              <button className="iconbtn" aria-label={`Remove ${l.name}`} onClick={() => setCart((c) => c.filter((x) => x.id !== l.id))}><Icon name="close" /></button>
+              <button className="iconbtn" aria-label={`Remove ${l.name}`} onClick={() => live.tap(l.id, 0)}><Icon name="close" /></button>
             </div>
           ))}
   </>);
@@ -198,7 +145,7 @@ function CounterBody() {
           <div className="title">Order</div>
           {lines.length ? cartLines : <div className="sideEmpty"><span className="badge"><Icon name="mic" /></span><div className="label">No items yet</div><div className="small muted">Tap the mic and say what they want, or tap a picture.</div></div>}
         </div>
-        <form className={`inputbar ${textOpen ? "" : "hide"}`} style={{ padding: "4px 16px 12px" }} onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (t) { setText(""); turn({ text: t }); } }}>
+        <form className={`inputbar ${textOpen ? "" : "hide"}`} style={{ padding: "4px 16px 12px" }} onSubmit={(e) => { e.preventDefault(); const t = text.trim(); if (t) { setText(""); live.turn({ text: t }); } }}>
           <input placeholder="Type the order" autoComplete="off" value={text} autoFocus={textOpen} onChange={(e) => setText(e.target.value)} /><button className="iconbtn" aria-label="Send"><Icon name="send" /></button>
         </form>
         <div className="total" id="total">
@@ -212,7 +159,7 @@ function CounterBody() {
         <div className="voicestate" aria-live="polite">{speaking ? "Speaking… talk to interrupt" : phase === "hearing" ? "I hear you…" : phase === "listening" ? "Listening…" : phase === "processing" ? "Thinking…" : ""}</div>
         <div className="dock">
           <button className="iconbtn" aria-label="Type instead of speaking" onClick={() => setTextOpen((o) => !o)}><Icon name="keyboard" /></button>
-          <MicButton id="mic" live onStart={greet} onPhase={(p) => { hearing.current = p === "hearing"; setPhase(p); if (p === "listening") sayUnsaid(); }} onAudio={(audio) => turn({ audio })} onError={show} />
+          <MicButton id="mic" live {...live.mic} onStart={() => live.greet(greeting.current)} onError={show} />
           <button className="btn" id="checkout" disabled={!lines.length || checkingOut} onClick={() => checkout()}>{after ? "Send" : "Checkout"}</button>
         </div>
       </aside>

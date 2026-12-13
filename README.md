@@ -20,7 +20,7 @@ what sold or what to prepare tomorrow. Billing apps ask for typing and tapping t
 
 | Task | Today | With Chitragupta |
 |---|---|---|
-| **Take an order** | write it down, or tap through a menu | Say *"two dosa and one tea"*. The cart and total appear. Say *"remove one tea"* to correct it and *"that's all"* to get the payment QR. |
+| **Take an order** | write it down, or tap through a menu | Say *"two dosa and one tea"*. The cart and total appear. Say *"remove one tea"* to correct it and *"that's all"* to hear the order read back. Say *"yes"* and it goes to the kitchen, to be paid on collection; the **Checkout** button still asks for payment first. |
 | **Tell the kitchen** | shout, or pass a slip | The order reaches the cook's phone and is read aloud in their language. The cook says *"done"* and gets the next task. |
 | **Mark an order ready** | call it out | Say *"order 104 ready"* or *"2 dosa ready"*. The counter announces it. |
 | **Check the business** | count slips | Ask *"How much did I sell today?"* or *"What should I prepare tomorrow?"* and hear the answer. |

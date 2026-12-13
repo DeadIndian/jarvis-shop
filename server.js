@@ -13,7 +13,7 @@ import { loadState, saveState } from "./src/store.js";
 import { sampleState } from "./src/demo.js";
 import { verifyPayToken, selfToken, verifySelf, payToken, createShop, shopByCode, getShop, listShops, publicShop, pinOkFor, issue, verify, can, locked, failed, cleared, signupAllowed, ROLES, DEMO, demoOn, ensureDemoShop } from "./src/tenants.js";
 import { allowed, track, usageView } from "./src/usage.js";
-import { startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
+import { startWork, persist, owesAtPickup, startDue, phoneLeadMs, holdForPickup, expireUnpaidPhone, tenants, loadTenant, unloadTenant, flushAll, orders, menu, profiles, soldOut, isOut, priceCart, createOrder, markPaid, settle, markOrderReady, markLine, markUnavailable, allocateDish, parseKitchen, cancelOrder, deliver, pinOk, setSoldOut, setShop, setPayWhen, setLimits, getLimits, openSlots, addReview, pinLocked, setCatalog, findDish } from "./src/orders.js";
 import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
@@ -25,6 +25,7 @@ import { say, replyLang, answerIn } from "./src/phrases.js";
 import { estimateCart, etaAll, etaView, queueSummary, trackView, forecast } from "./src/eta.js";
 import { queue as planQueue } from "./src/plan.js";
 import { attachVoice, handlePhoneTool } from "./src/voice.js";
+import { draftOf, placedOrder, tap, converse, catchUp, isInterruption } from "./src/talk.js";
 import { handleWhatsApp, notifyPaid, notifyReady, whatsappEnabled } from "./src/whatsapp.js";
 
 const types = { ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".mjs": "text/javascript", ".wasm": "application/wasm", ".onnx": "application/octet-stream", ".webmanifest": "application/manifest+json" };
@@ -81,9 +82,8 @@ const codeError = async (o, b, role, req) => {
   if (pinOk(o.number, b.pin)) return null;
   return pinLocked(o.number) ? "Too many wrong codes. The owner must hand this order over." : "wrong pickup code";
 };
-// One customer turn: audio(wav b64) | text -> updated cart + spoken reply. Used by the counter and by the customer's own order
-// page (`self`): the same understanding and replies, but that page places its order only with a tap.
-async function customerTurn(res, { text: typed, audio, cart = [], lang: hint, picked, add: payload_add, stream, last }, self = false) {
+// One customer turn: audio(wav b64) | text -> updated cart + spoken reply, for a client that keeps its own cart (the Android app).
+async function customerTurn(res, { text: typed, audio, cart = [], lang: hint, picked, add: payload_add, stream, last }) {
   const t = {}; let text = typed || "", lang = answerIn(hint, "", hint, picked);
   if (audio) { const s = Date.now(); let r; try { r = await listen(audio); } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? say(lang).noAudio : e.message, lang, cart, ...pricedView(cart), audio: null, action: "none", limited: !!e.limited, timings: t }); } text = r.text; lang = answerIn(r.lang, r.text, lang, picked); t.stt = Date.now() - s; }
   const P = say(lang);
@@ -94,8 +94,6 @@ async function customerTurn(res, { text: typed, audio, cart = [], lang: hint, pi
   Object.assign(t, { via: p.via });
   const result = applyTurn(cart, p), next = result.cart, pv = pricedView(next), extra = notices(P, p, result), withExtra = (msg) => [extra, msg].filter(Boolean).join(" ");
   const answer = async (msg, action, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, ...extra, ...(payload_add && action === "none" ? { audio: null } : await voice(msg)), timings: t });   // taps are silent and instant
-  // their own phone never orders by voice: a mishearing must not place an order
-  if (self && p.checkout) return answer([extra, changes(P, cart, next), pv.lines.length ? P.selfTap(pv.total) : P.empty].filter(Boolean).join(" "), "ready");
   if (p.checkout) return pv.lines.length ? answer(withExtra(menu.payWhen === "after" ? P.sent(pv.total) : P.pay(pv.total)), "checkout") : reply(withExtra(P.empty));
   if (p.clear && !next.length) return answer(withExtra(P.cleared), "clear");
   // say what changed, not the whole order; read it all back only when asked
@@ -106,17 +104,55 @@ async function customerTurn(res, { text: typed, audio, cart = [], lang: hint, pi
   if (!result.changed) return reply(msg || p.chat || P.unknown);
   return answer(msg, "none", { brief });
 }
+// The live conversation, on the counter and on the customer's own phone: the draft order is kept here (src/talk.js), and
+// `place` turns it into one kitchen ticket after the customer's final yes.
+const draftView = (d) => ({ cart: d.cart, rev: d.rev, ...pricedView(d.cart) });
+const spoken = async (msg, lang, stream) => (!msg ? { audio: null } : stream ? { audio: null, audioUrl: speechUrl(msg, lang) } : { audio: await speak(msg, lang) });
+async function liveTurn(res, d, b, place, details = (o) => ({ order: view(o), pin: o.pin })) {
+  const t = {}; let text = String(b.text || "").slice(0, 300), lang = answerIn(b.lang, "", b.lang, b.picked);
+  if (b.audio) {
+    const s = Date.now(); let r;
+    try { r = await listen(b.audio); } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? "" : e.message, lang, ...draftView(d), audio: null, action: "none", ask: 0, limited: !e.invalidAudio, timings: t }); }
+    text = r.text; lang = answerIn(r.lang, r.text, lang, b.picked); t.stt = Date.now() - s;
+    if (!text || (b.over && !isInterruption(text))) return json(res, 200, { heard: "", reply: "", lang, ...draftView(d), audio: null, action: "none", ask: 0, lost: !!b.over, timings: t });   // noise, or the app hearing itself
+  }
+  let r = await converse(d, text, { lang, heard: Number(b.heard) || 0, missed: !!b.missed }), order = null;
+  if (r.action === "place" || placedOrder(d)) {
+    const out = placedOrder(d) ? { order: placedOrder(d) } : place(d, lang);      // nothing is awaited between the check and the order, so two "yes" cannot both get here
+    if (out.order) { order = out.order; const P = say(lang); r = { reply: owesAtPickup(order) ? P.booked(order.number) : order.source === "self" ? P.payLink(order.total) : P.pay(order.total), action: "placed", ask: 0 }; } else r = { reply: out.error, action: "none", ask: 0 };
+  }
+  t.parse = r.ms || 0; const s = Date.now(), voice = await spoken(r.reply, lang, b.stream); t.tts = Date.now() - s;
+  if (b.audio) console.log(`turn: stt ${t.stt} ms, understand ${t.parse} ms, speech ${b.stream ? "streamed" : t.tts + " ms"}`);
+  return json(res, 200, { heard: text, reply: r.reply, lang, ...draftView(d), action: r.action, ask: r.ask, ...(order ? { placed: details(order) } : {}), ...voice, timings: t });
+}
+async function liveCatchUp(res, d, b) {
+  if (placedOrder(d)) return json(res, 200, { text: "", reply: "", ask: 0, ...draftView(d) });
+  const lang = answerIn(b.lang, "", b.lang, b.picked), r = catchUp(d, lang, !!b.missed);
+  return json(res, 200, { reply: r.reply, ask: r.ask, lang, ...draftView(d), ...(await spoken(r.reply, lang, b.stream)) });
+}
+/** One kitchen ticket from a confirmed draft. It is paid on collection, like a phone order: the customer is talking, not tapping. */
+function sendDraft(d, lang, table = "", extra = {}) {
+  let o; try { o = createOrder(d.cart, replyLang(lang), table, extra); } catch (e) { const out = d.cart.filter((c) => isOut(c.id)).map((c) => menu.items.find((i) => i.id === c.id)?.name); return { error: out.length ? say(lang).soldout(out.join(", ")) : e.message }; }
+  o.payLater = true; if (o.status === "awaiting_payment") startWork(o); d.order = o.id; persist();
+  return { order: o };
+}
+const counterDraft = (id) => (/^[\w-]{8,40}$/.test(String(id || "")) ? draftOf("c:" + id) : null);
 async function app(req, res, url, role) {
   try {
     if (url.pathname === "/api/config") return json(res, 200, { menu: menuView(), profile: profileView(), sarvam: sarvamEnabled(), mock: isMock(), payMode: payMode(), parser: parserName() });
 
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
-    if (req.method === "POST" && url.pathname === "/api/turn") return await customerTurn(res, JSON.parse((await body(req)).toString()));
+    if (req.method === "POST" && url.pathname === "/api/turn") {
+      const b = JSON.parse((await body(req)).toString()), d = counterDraft(b.draft); if (!d) return await customerTurn(res, b);   // no draft: the Android app, which keeps its own cart
+      return await liveTurn(res, d, b, (x, lang) => { const r = sendDraft(x, lang, b.table); if (r.order) { dispatch(); emit("order", { order: view(r.order), text: slipText(r.order) }); } return r; });
+    }
+    if (req.method === "POST" && url.pathname === "/api/cart") { const b = JSON.parse((await body(req)).toString()), d = counterDraft(b.draft); if (!d) return json(res, 400, { error: "no draft order" }); tap(d, b); return json(res, 200, draftView(d)); }
 
     if (req.method === "POST" && url.pathname === "/api/checkout") {
-      const { cart, lang, table } = JSON.parse((await body(req)).toString());
-      let o; try { o = createOrder(cart, replyLang(lang), table); } catch (e) { return json(res, 409, { error: e.message }); }
-      if (menu.payWhen === "after") { dispatch(); emit("order", { order: view(o), text: slipText(o) }); return json(res, 200, { order: view(o), qr: null, payLater: true, pin: o.pin, estimate: etaAll()[o.id] || null }); }   // slip goes straight to the team; billed when packed
+      const { cart, lang, table, draft } = JSON.parse((await body(req)).toString()), d = counterDraft(draft);
+      let o = d && placedOrder(d); const again = !!o;                                   // already sent: show that order, never make a second one
+      if (!o) { try { o = createOrder(d ? d.cart : cart, replyLang(lang), table); } catch (e) { return json(res, 409, { error: e.message }); } if (d) { d.order = o.id; persist(); } }
+      if (menu.payWhen === "after" || o.payLater) { if (!again) { dispatch(); emit("order", { order: view(o), text: slipText(o) }); } return json(res, 200, { order: view(o), qr: null, payLater: true, pin: o.pin, estimate: etaAll()[o.id] || null }); }   // slip goes straight to the team; billed when packed
       { const qr = await createQr(o); return json(res, 200, { order: view(o), qr, payUrl: isRazorpay() ? payUrl(o) : undefined, estimate: estimateCart(o.lines) }); }
     }
 
@@ -185,7 +221,8 @@ async function app(req, res, url, role) {
     if (url.pathname === "/api/events") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", ...CORS }); res.write("retry: 2000\n\n"); const t = cur(); t.clients.add(res); req.on("close", () => t.clients.delete(res)); return; }
     if (req.method === "POST" && url.pathname === "/api/soldout") { const { id, soldOut: v } = JSON.parse((await body(req)).toString()); const ok = setSoldOut(id, !!v); if (ok) emit("menu"); return json(res, ok ? 200 : 400, { ok }); }
     // what changed by tapping, said aloud like a spoken change
-    if (req.method === "POST" && url.pathname === "/api/confirm") { const { before = [], cart = [], lang = "en-IN", welcome } = JSON.parse((await body(req)).toString()); const text = welcome ? say(lang).selfWelcome(menu.shop) : changes(say(lang), before, cart); return json(res, 200, { text, audio: text ? await speak(text, lang) : null }); }
+    if (req.method === "POST" && url.pathname === "/api/confirm") { const b = JSON.parse((await body(req)).toString()), d = counterDraft(b.draft); if (d) return await liveCatchUp(res, d, b);
+      const { before = [], cart = [], lang = "en-IN", welcome } = b; const text = welcome ? say(lang).hi(menu.shop) : changes(say(lang), before, cart); return json(res, 200, { text, audio: text ? await speak(text, lang) : null }); }
     if (req.method === "POST" && url.pathname === "/api/tts") { const { text, lang } = JSON.parse((await body(req)).toString()); return json(res, 200, { audio: await speak(String(text || "").slice(0, 300), lang || KITCHEN_LANG) }); }
 
     // ---- kitchen setup + chef devices
@@ -304,27 +341,29 @@ async function payRoute(req, res, p) {
     const o = orders.find((x) => x.id === tok.order); if (!o) return payPage(res, 404, "<h1>Order not found</h1>");
     const items = o.lines.map((l) => `<div class="row"><span>${esc(lineText(l, true))}</span><span>₹${l.amount}</span></div>`).join(""), when = o.pickupAt ? fmtClock(o.pickupAt) : "";
     const done = `<div class="ok">✔</div><h1 style="text-align:center">Payment received</h1><p style="text-align:center">Order <b>#${o.number}</b>${when ? ` · pickup <b>${esc(when)}</b>` : ""}</p><p class="mut" style="text-align:center">Show this code at ${esc(menu.shop)}: <b style="font-size:26px;letter-spacing:4px">${esc(o.pin)}</b></p><p style="text-align:center"><a href="/track/${esc(m[1])}" style="color:#012b72;font-weight:700">Track your order</a></p><p style="text-align:center"><a href="/review/${esc(m[1])}" style="color:#012b72;font-weight:700">Rate your order (optional, once you have collected it)</a></p>`;
+    const due = o.status === "awaiting_payment" || (o.status === "ready" && !o.paidAt && owesAtPickup(o));
     if (m[2]) {                                                                            // POST /pay/<token>/confirm
       if (req.method !== "POST") return json(res, 405, { error: "use POST" });
-      if (o.status !== "awaiting_payment") return json(res, 200, { ok: o.status !== "cancelled", status: o.status, number: o.number });
+      if (!due) return json(res, 200, { ok: o.status !== "cancelled", status: o.status, number: o.number });
       if (isMock()) o.mockPaid = true;                                                     // demo checkout: the button is the payment
       let paidOk = false; try { paidOk = await verifyPaid(o); } catch (e) { console.log(`[pay] ${e.message}`); return json(res, 502, { ok: false, error: "Could not check the payment just now. Try again in a moment." }); }
       if (!paidOk) return json(res, 402, { ok: false, error: isMock() ? "payment not confirmed" : "Payment not received yet. It can take a minute after you pay." });
+      if (o.status === "ready") { settle(o, "upi"); emit("update"); return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin }); }   // the bill of an order paid on collection
       markPaid(o); if (o.source === "phone" && o.pickupAt) holdForPickup(o, o.pickupAt);
       await voiceHooks.onOrder(t, o); notifyPaid(o);                                                    // tells the kitchen now, or schedules it if pickup is later
       return json(res, 200, { ok: true, status: o.status, number: o.number, pin: o.pin });
     }
     if (o.status === "cancelled") return payPage(res, 410, "<h1>Link expired</h1><p class='mut'>This order was not paid in time and was cancelled. Please call the shop again.</p>");
-    if (o.status !== "awaiting_payment") return payPage(res, 200, done);
+    if (!due) return o.paidAt ? payPage(res, 200, done) : payPage(res, 200, `<h1>${esc(menu.shop)}</h1><p class="mut">Order #${o.number} is not paid yet. Please pay at the counter when it is ready.</p>`);
     const email = isEmail(), card = isRazorpay(), qr = email ? await createQr(o) : "";       // email mode: the UPI QR for this order, paid when the bank's credit mail arrives
     let info; if (card) { try { info = await checkoutInfo(o); } catch (e) { console.log(`[razorpay] ${e.message}`); return payPage(res, 502, "<h1>Payment is not available</h1><p class='mut'>The shop could not start the payment. Please try again in a minute.</p>"); } }
     const confirmJs = `const msg=document.getElementById("msg"),done=${JSON.stringify(done)};async function confirmPay(btn){msg.textContent="Confirming…";try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok){document.querySelector(".card").innerHTML=done}else{msg.textContent=j.error||"Payment failed";if(btn)btn.disabled=false}}catch(e){msg.textContent="Network problem, try again";if(btn)btn.disabled=false}}`;
     const action = email ? `<img src="${qr}" alt="UPI QR" style="width:100%;border-radius:12px;background:#fff"><p class="mut" id="msg">Scan with any UPI app. This page updates when your payment arrives.</p>`
       : card ? `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p>${info.test ? `<div class="demo">Test mode: Razorpay simulates the payment. No money is charged.</div>` : ""}<script src="https://checkout.razorpay.com/v1/checkout.js"></script>`
       : `<button id="pay">Pay ₹${o.total}</button><p class="mut" id="msg"></p><div class="demo">Demo checkout: this simulates a payment. No money is charged.</div>`;
-    const script = card ? `<script>${confirmJs}const pb=document.getElementById("pay");pb.onclick=function(){pb.disabled=true;msg.textContent="";const i=${JSON.stringify(info)};const rz=new Razorpay({key:i.key,order_id:i.order,amount:i.amount,currency:"INR",name:i.name,description:"Order #${o.number}",timeout:${Math.max(60, Math.round(Math.max(0, (o.createdAt + getLimits().payMin * 60e3 - Date.now()) / 1000)))},theme:{color:"#00baf2"},handler:function(){confirmPay(pb)},modal:{ondismiss:function(){pb.disabled=false}}});rz.on("payment.failed",function(e){msg.textContent=(e.error&&e.error.description)||"Payment failed";pb.disabled=false});rz.open()};</script>`
+    const script = card ? `<script>${confirmJs}const pb=document.getElementById("pay");pb.onclick=function(){pb.disabled=true;msg.textContent="";const i=${JSON.stringify(info)};const rz=new Razorpay({key:i.key,order_id:i.order,amount:i.amount,currency:"INR",name:i.name,description:"Order #${o.number}",timeout:${o.status === "ready" ? 600 : Math.max(60, Math.round(Math.max(0, (o.createdAt + getLimits().payMin * 60e3 - Date.now()) / 1000)))},theme:{color:"#00baf2"},handler:function(){confirmPay(pb)},modal:{ondismiss:function(){pb.disabled=false}}});rz.on("payment.failed",function(e){msg.textContent=(e.error&&e.error.description)||"Payment failed";pb.disabled=false});rz.open()};</script>`
       : `<script>${confirmJs}const pb=document.getElementById("pay");if(pb)pb.onclick=function(){this.disabled=true;msg.textContent="Processing…";confirmPay(this)};</script>${email ? `<script>setInterval(async()=>{try{const r=await fetch(location.pathname+"/confirm",{method:"POST"});const j=await r.json();if(j.ok)document.querySelector(".card").innerHTML=${JSON.stringify(done)}}catch(e){}},4000)</script>` : ""}`;
-    const leftMs = o.createdAt + getLimits().payMin * 60e3 - Date.now(), clock = !email && o.source === "self" ? `<p class="mut" id="left"></p><script>(function(){var end=Date.now()+${Math.max(0, leftMs)},el=document.getElementById("left");function t(){var s=Math.max(0,Math.round((end-Date.now())/1000));el.textContent=s>0?"Pay within "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):"Time is up. Ask for a new order.";}t();setInterval(t,1000)})()</script>` : "";
+    const leftMs = o.createdAt + getLimits().payMin * 60e3 - Date.now(), clock = !email && o.source === "self" && o.status === "awaiting_payment" ? `<p class="mut" id="left"></p><script>(function(){var end=Date.now()+${Math.max(0, leftMs)},el=document.getElementById("left");function t(){var s=Math.max(0,Math.round((end-Date.now())/1000));el.textContent=s>0?"Pay within "+Math.floor(s/60)+":"+String(s%60).padStart(2,"0"):"Time is up. Ask for a new order.";}t();setInterval(t,1000)})()</script>` : "";
     return payPage(res, 200, `<h1>${esc(menu.shop)}</h1><p class="mut">Order #${o.number}${when ? ` · pickup ${esc(when)}` : ""}</p>${items}<div class="tot">₹${o.total}</div>${clock}
 ${action}
 ${script}`);
@@ -338,7 +377,7 @@ const voiceAllowed = (key, max, within = 36e5) => { const now = Date.now(), a = 
 const speakAllowed = (ip) => { const now = Date.now(), a = (speakHits.get(ip) || []).filter((t) => now - t < 36e5); if (a.length >= 40) return false; a.push(now); speakHits.set(ip, a); return true; };
 const selfAllowed = (ip) => { const now = Date.now(), a = (selfHits.get(ip) || []).filter((t) => now - t < 36e5); if (a.length >= (+process.env.SELF_ORDERS_PER_HOUR || 20)) return false; a.push(now); selfHits.set(ip, a); return true; };
 async function selfRoute(req, res, p) {
-  const m = p.match(/^\/api\/self\/([^/]+)(\/checkout|\/extend|\/speak|\/estimate|\/turn|\/confirm)?$/); if (!m) return json(res, 404, { error: "not found" });
+  const m = p.match(/^\/api\/self\/([^/]+)(\/checkout|\/extend|\/speak|\/estimate|\/turn|\/confirm|\/cart)?$/); if (!m) return json(res, 404, { error: "not found" });
   const t = shopTenant(decodeURIComponent(m[1]).toUpperCase()); if (!t) return json(res, 404, { error: "This shop code is not valid." });
   return await runIn(t, async () => {
     const L = getLimits();
@@ -352,34 +391,43 @@ async function selfRoute(req, res, p) {
     if (m[2] === "/estimate") { const estimate = estimateCart(priceCart(b.cart).lines); return json(res, 200, { queue: queueSummary(), estimate, slots: openSlots(estimate.hi + 2) }); }   // what the customer sees while choosing
     if (m[2] === "/speak") {                                                                  // fixed phrases only, spoken in the customer's language (cached speech; falls back to the phone's own voice)
       if (!speakAllowed(clientIp(req))) return json(res, 429, { error: "Too many requests." });
-      const P = say(b.lang), text = b.key === "welcome" ? P.selfWelcome(menu.shop) : b.key === "final" ? P.selfFinal(menu.shop) : b.key === "timeup" ? P.selfTimeUp(menu.shop, L.extMin) : null;
+      const P = say(b.lang), text = b.key === "welcome" ? P.hi(menu.shop) : b.key === "final" ? P.selfFinal(menu.shop) : b.key === "timeup" ? P.selfTimeUp(menu.shop, L.extMin) : null;
       return text ? json(res, 200, { text, audio: await speak(text, b.lang) }) : json(res, 400, { error: "unknown phrase" });
     }
     const s = verifySelf(b.session);
     if (!s || s.shop !== t.id) return json(res, 400, { error: "Please start again.", restart: true });
-    if (m[2] === "/turn" || m[2] === "/confirm") {                                            // ordering by voice. No login, so it is capped.
+    const d = draftOf("s:" + s.id);
+    const placed = (o) => ({ number: o.number, pin: o.pin, total: o.total, pickupAt: o.pickupAt, estimate: estimateCart(o.lines), ...(owesAtPickup(o) ? { payLater: true, trackUrl: `/track/${payToken(t.id, o.id)}`, reviewUrl: `/review/${payToken(t.id, o.id)}` } : { payUrl: `/pay/${payToken(t.id, o.id)}` }) });
+    if (m[2] === "/turn" || m[2] === "/confirm" || m[2] === "/cart") {                                            // ordering by voice. No login, so it is capped.
       const took = Date.now() - s.at; if (took > (L.orderMin + (s.ext ? L.extMin : 0)) * 60e3 + 5000) return json(res, 410, { error: "Time's up. Please start again.", restart: true });
-      if (!voiceAllowed("ip:" + clientIp(req), +process.env.SELF_VOICE_PER_HOUR || 150) || !voiceAllowed("session:" + t.id + s.at, 40) || !voiceAllowed("shop:" + t.id, +process.env.SELF_VOICE_PER_DAY || 500, 864e5))
+      if (m[2] === "/cart") { tap(d, { id: b.id, qty: b.qty }); return json(res, 200, draftView(d)); }
+      if (!voiceAllowed("ip:" + clientIp(req), +process.env.SELF_VOICE_PER_HOUR || 150) || !voiceAllowed("session:" + t.id + s.id, 60) || !voiceAllowed("shop:" + t.id, +process.env.SELF_VOICE_PER_DAY || 500, 864e5))
         return json(res, 429, { error: "Voice is busy just now. Please tap the items instead." });
-      const known = new Set(menu.items.map((i) => i.id)), lines = (list) => (Array.isArray(list) ? list : []).filter((c) => known.has(c?.id) && c.qty > 0 && c.qty <= 50).slice(0, 50).map((c) => ({ id: c.id, qty: Number(c.qty) }));
-      if (m[2] === "/confirm") { const text = changes(say(b.lang), lines(b.before), lines(b.cart)); return json(res, 200, { text, audio: text ? await speak(text, b.lang) : null }); }
+      if (m[2] === "/confirm") return await liveCatchUp(res, d, b);
       if (typeof b.audio === "string" && b.audio.length > 1.4e6) return json(res, 413, { error: "That was too long. Please say it in shorter parts." });
-      return await customerTurn(res, { text: String(b.text || "").slice(0, 300), audio: b.audio, cart: lines(b.cart), lang: replyLang(b.lang), picked: b.picked, stream: !!b.stream, last: b.last }, true);
+      return await liveTurn(res, d, b, (x, lang) => {
+        const q = queueSummary(); if (q.paused) return { error: `The kitchen is very busy right now (about ${q.lo} to ${q.hi} minutes). Please try again in a few minutes.` };
+        if (!selfAllowed(clientIp(req))) return { error: "Too many orders from this device. Try again later." };
+        const r = sendDraft(x, lang, "", { source: "self", orderMs: took }); if (r.order) voiceHooks.onOrder(t, r.order); return r;
+      }, placed);
     }
     if (m[2] === "/extend") {                                                                 // "yes, I will finish": one short extension, once
       const used = Date.now() - s.at; if (s.ext) return json(res, 409, { error: "The extra time was already used.", final: true });
       if (used < L.orderMin * 60e3 - 15e3 || used > (L.orderMin + 5) * 60e3) return json(res, 409, { error: "Extra time is only for when your time is up.", restart: used > L.orderMin * 60e3 });
-      return json(res, 200, { session: selfToken(t.id, s.at, 1), extMin: L.extMin });
+      return json(res, 200, { session: selfToken(t.id, s.at, 1, s.id), extMin: L.extMin });
     }
     const took = Date.now() - s.at, allow = (L.orderMin + (s.ext ? L.extMin : 0)) * 60e3; if (took > allow + 5000) return json(res, 410, { error: "Time's up. Please start again.", restart: true });
+    if (placedOrder(d)) return json(res, 200, placed(placedOrder(d)));                          // already sent: the same order again, never a second ticket
+    if (d.rev) b.cart = d.cart;                                                               // the draft kept here is the order, whatever the page thinks
     if (!selfAllowed(clientIp(req))) return json(res, 429, { error: "Too many orders from this device. Try again later." });
     const slot = Number(b.slot) || 0, lead = slot ? estimateCart(priceCart(b.cart).lines).hi + 2 : 0;   // a pickup slot: start work this long before it
     if (slot && !openSlots(Math.max(0, lead - 2)).some((x) => x.at === slot)) return json(res, 409, { error: "That pickup time is no longer available. Please choose another.", slots: openSlots(lead) });
     if (!slot) { const q = queueSummary(); if (q.paused) return json(res, 503, { error: `The kitchen is very busy right now (about ${q.lo} to ${q.hi} minutes). Please try again in a few minutes.`, busy: true, queue: q }); }
     if (orders.filter((o) => o.source === "self" && o.status === "awaiting_payment").length >= 40) return json(res, 429, { error: "The shop is very busy. Please try again in a minute." });
     let o; try { o = createOrder(b.cart, replyLang(b.lang), "", { source: "self", orderMs: took, ...(slot ? { slot, pickupAt: slot, leadMs: lead * 60e3 } : {}) }); } catch (e) { return json(res, 409, { error: e.message }); }
-    if (menu.payWhen === "after") { if (o.slot) holdForPickup(o, o.pickupAt, Date.now(), o.leadMs); voiceHooks.onOrder(t, o); return json(res, 200, { number: o.number, pin: o.pin, total: o.total, payLater: true, pickupAt: o.pickupAt, estimate: estimateCart(o.lines), trackUrl: `/track/${payToken(t.id, o.id)}`, reviewUrl: `/review/${payToken(t.id, o.id)}` }); }
-    return json(res, 200, { number: o.number, pin: o.pin, total: o.total, pickupAt: o.pickupAt, payUrl: `/pay/${payToken(t.id, o.id)}`, estimate: estimateCart(o.lines) });
+    if (d.rev) { d.order = o.id; persist(); }
+    if (menu.payWhen === "after") { if (o.slot) holdForPickup(o, o.pickupAt, Date.now(), o.leadMs); voiceHooks.onOrder(t, o); }
+    return json(res, 200, placed(o));
   });
 }
 // ---- review page (no login): the same signed link that pays an order opens its review. Spoken questions are fixed phrases in the customer's language.

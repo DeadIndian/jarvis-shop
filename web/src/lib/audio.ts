@@ -72,14 +72,21 @@ export const watchSpeaking = (w: (on: boolean) => void) => { watchers.add(w); re
 export const stopSpeaking = () => hush?.();
 export const isSpeaking = () => hush !== null;
 
+let left: () => number = () => 0;
+/** Seconds of the reply still to come (unknown = Infinity). */
+export const speechLeft = () => (hush ? left() : 0);
+
 // `url` is a reply still being generated: it starts playing as soon as its first part arrives.
-export function say(b64: string | null | undefined, text: string, lang?: string, url?: string): Promise<void> {
+// Resolves true when it was said to the end, false when it was cut short.
+export function say(b64: string | null | undefined, text: string, lang?: string, url?: string): Promise<boolean> {
   hush?.();
-  return new Promise<void>((resolve) => {
+  return new Promise<boolean>((resolve) => {
     let stop = () => {}, over = false;
-    const done = () => { over = true; clearTimeout(limit); if (hush === cut) setHush(null); resolve(); };
-    const cut = () => { stop(); done(); };
-    const limit = setTimeout(done, 30000);             // never wait for ever on a browser that reports no end
+    const finish = (whole: boolean) => { if (over) return; over = true; clearTimeout(limit); if (hush === cut) setHush(null); resolve(whole); };
+    const done = () => finish(true);
+    const cut = () => { finish(false); stop(); };      // over first: nothing that still arrives may start another voice
+    const limit = setTimeout(() => { finish(true); stop(); }, 60000);   // never wait for ever on a browser that reports no end
+    left = () => Infinity;
     const byDevice = () => {
       if (over) return;
       if (!("speechSynthesis" in window) || !text) return done();
@@ -88,7 +95,8 @@ export function say(b64: string | null | undefined, text: string, lang?: string,
     setHush(cut);
     if (!url && !b64) return byDevice();
     const a = new Audio(url || "data:audio/wav;base64," + b64);
-    stop = () => a.pause(); a.onended = done;
+    stop = () => { a.pause(); a.removeAttribute("src"); a.load(); }; a.onended = done;   // without a source the download ends too, so late chunks go nowhere
+    left = () => (Number.isFinite(a.duration) ? a.duration - a.currentTime : Infinity);
     let failed = false; const fail = () => { if (!failed) { failed = true; url ? byDevice() : done(); } };
     a.onerror = fail; a.play().catch(fail);
   });

@@ -25,6 +25,7 @@ Built for the Scaler x Wispr hackathon. Repo folder is `jarvis-shop`; package na
 2. `gateway()` in `server.js` resolves the shop and runs the handler inside `runIn(tenant, ...)` (`src/tenant.js`, `AsyncLocalStorage`).
 3. State modules (`orders`, `kitchen`, `insights`, `parser`, `pay`) read `menu`, `orders`, `soldOut` and `kitchenState` through proxies that resolve to the current shop. This is why one process can hold many shops without mixing data.
 4. Voice turn: browser records 16 kHz mono WAV, `POST /api/turn`, Sarvam STT (translate mode, so text comes back in English), `parser.js` turns it into `{items, remove, checkout, clear}`, replies come from fixed templates in `phrases.js` and Sarvam TTS (cached).
+   Live voice on the web counter and the customer page goes through `src/talk.js`: the draft cart is kept on the server with a revision number, "that's all" reads it back, and only a "yes" to that exact revision, heard to the end, sends one ticket (`payLater`, so it is paid on collection even in pay-first shops). `web/src/lib/talk.ts` is the client half. The Android app sends no draft id and keeps the older `/api/turn` behaviour.
 5. Order lifecycle (`src/orders.js`): `awaiting_payment` then `cooking` then `ready` then `delivered` (or `cancelled`). Shops pick payment timing: `before` (pay first, kitchen starts after payment) or `after` (kirana: slip goes to the team immediately, billed when packed). Pickup is by a 4-digit code.
 6. Live updates to the web apps go over SSE (`/api/events`).
 

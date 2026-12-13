@@ -18,7 +18,7 @@ export function loadTenant(id, meta = {}) {
   let t = tenants.get(id); if (t) { t.lastUsed = Date.now(); if (meta.plan) t.plan = meta.plan; return t; }
   const saved = loadState(id) || {};
   t = { id, plan: meta.plan || {}, name: meta.name || saved.name || null, orders: saved.orders || [], soldOut: new Set(saved.soldOut || []), kitchen: { mode: "station", chefs: [], ...(saved.kitchen || {}) }, menu: {}, byId: {},
-    catalogs: saved.catalog || {}, payWhen: ["before", "after"].includes(saved.payWhen) ? saved.payWhen : null, limits: { orderMin: 5, payMin: 10, extMin: 2, maxWaitMin: 0, workers: 1, queue: "smart", capMin: 0, slotMin: 0, slotCap: 5, ...(saved.limits || {}) }, learn: saved.learn || {}, calib: saved.calib || { ratio: 1, n: 0 }, seq: 100, timer: null, hooks: { ready: null }, usage: saved.usage || {}, clients: new Set(), lastUsed: Date.now() };   // clients (live SSE) is runtime only
+    catalogs: saved.catalog || {}, payWhen: ["before", "after"].includes(saved.payWhen) ? saved.payWhen : null, limits: { orderMin: 5, payMin: 10, extMin: 2, maxWaitMin: 0, workers: 1, queue: "smart", capMin: 0, slotMin: 0, slotCap: 5, ...(saved.limits || {}) }, learn: saved.learn || {}, calib: saved.calib || { ratio: 1, n: 0 }, seq: 100, timer: null, hooks: { ready: null }, usage: saved.usage || {}, drafts: saved.drafts || {}, clients: new Set(), lastUsed: Date.now() };   // clients (live SSE) is runtime only
   t.seq = t.orders.reduce((m, o) => Math.max(m, o.number), 100);
   activate(t, profiles[saved.shop] ? saved.shop : profiles[meta.profile] ? meta.profile : profiles[process.env.SHOP] ? process.env.SHOP : "canteen");
   if (t.menu.fulfil === "pack") t.kitchen.mode = "order";   // a picker takes whole slips
@@ -35,7 +35,7 @@ const byId = proxyOf(() => cur().byId);
 export const itemById = (id) => cur().byId[id];
 export const isOut = (id) => soldOut.has(id) || (byId[id]?.stock != null && byId[id].stock <= 0);
 
-export function flushTenant(t) { clearTimeout(t.timer); saveState(t.id, { orders: t.orders, soldOut: [...t.soldOut], kitchen: t.kitchen, shop: t.menu.id, payWhen: t.payWhen || null, limits: t.limits, learn: t.learn, calib: t.calib, name: t.name, catalog: { ...t.catalogs, [t.menu.id]: t.menu.items }, usage: t.usage }); }
+export function flushTenant(t) { clearTimeout(t.timer); saveState(t.id, { orders: t.orders, soldOut: [...t.soldOut], kitchen: t.kitchen, shop: t.menu.id, payWhen: t.payWhen || null, limits: t.limits, learn: t.learn, calib: t.calib, name: t.name, catalog: { ...t.catalogs, [t.menu.id]: t.menu.items }, usage: t.usage, drafts: t.drafts }); }
 export const flush = () => flushTenant(cur());
 export const flushAll = () => { for (const t of tenants.values()) flushTenant(t); };
 export function unloadTenant(id) { const t = tenants.get(id); if (!t) return; flushTenant(t); tenants.delete(id); }

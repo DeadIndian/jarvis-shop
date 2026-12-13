@@ -282,7 +282,10 @@ async function serveStatic(res, pathname) {
 }
 
 // ---- gateway: static files, signup/join (multi-shop mode), then authenticate -> pick the shop -> run the app inside that shop's context
-const clientIp = (req) => (process.env.TRUST_PROXY ? String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() : "") || req.socket.remoteAddress || "?";
+// The visitor's own address, for per-customer limits. Behind a Cloudflare tunnel every request arrives from this machine, and
+// Cloudflare names the real visitor in a header; it is believed only from the machine itself, so others cannot forge it.
+const LOCAL = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+const clientIp = (req) => (LOCAL.has(req.socket.remoteAddress) && req.headers["cf-connecting-ip"]) || (process.env.TRUST_PROXY ? String(req.headers["x-forwarded-for"] || "").split(",")[0].trim() : "") || req.socket.remoteAddress || "?";
 const summary = (id) => { const t = tenants.get(id), st = t || loadState(id) || {}, d0 = new Date().setHours(0, 0, 0, 0), list = (t ? t.orders : st.orders) || [], today = list.filter((o) => (o.paidAt || o.createdAt) >= d0 && o.status !== "cancelled");
   return { ordersToday: today.length, revenueToday: today.filter((o) => o.paidAt).reduce((s, o) => s + o.total, 0), ordersTotal: list.length, usage: (t ? t.usage : st.usage) || {}, loaded: !!t }; };
 // ---- pay link (opened from the SMS): no login, the signed token names the shop and the order. PAYMENT_MODE=mock shows a simulated checkout; email shows the UPI QR and waits for the bank's credit mail.

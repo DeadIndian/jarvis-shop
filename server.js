@@ -86,24 +86,26 @@ async function app(req, res, url, role) {
 
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
     if (req.method === "POST" && url.pathname === "/api/turn") {
-      const { text: typed, audio, cart = [], lang: hint, add: payload_add, stream } = JSON.parse((await body(req)).toString());
+      const { text: typed, audio, cart = [], lang: hint, add: payload_add, stream, last } = JSON.parse((await body(req)).toString());
       const t = {}; let text = typed || "", lang = hint || "en-IN";
       if (audio) { const s = Date.now(); let r; try { r = await listen(audio); } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? say(lang).noAudio : e.message, lang, cart, ...pricedView(cart), audio: null, action: "none", limited: !!e.limited, timings: t }); } text = r.text; lang = r.lang || lang; t.stt = Date.now() - s; }
       const P = say(lang);
       const voice = async (msg) => { const s = Date.now(); const out = stream ? { audio: null, audioUrl: speechUrl(msg, lang) } : { audio: await speak(msg, lang) }; t.tts = Date.now() - s; if (audio) console.log(`turn: stt ${t.stt} ms, understand ${t.parse ?? 0} ms, speech ${stream ? "streamed" : t.tts + " ms"}`); return out; };
       const reply = async (msg, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart, ...pricedView(cart), ...(await voice(msg)), timings: t, ...extra });
       if (!text && !payload_add) return reply(P.unknown);
-      const p = payload_add ? { ops: [{ action: "add", id: payload_add.id, qty: payload_add.qty, note: "" }], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "", via: "tap", ms: 0 } : await parse(text, cart, lang); t.parse = p.ms;
+      const p = payload_add ? { ops: [{ action: "add", id: payload_add.id, qty: payload_add.qty, note: "" }], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "", via: "tap", ms: 0 } : await parse(text, [...cart].sort((a, b) => (a.id === last) - (b.id === last)), lang); t.parse = p.ms;
       Object.assign(t, { via: p.via });
       const result = applyTurn(cart, p), next = result.cart, pv = pricedView(next), extra = notices(P, p, result), withExtra = (msg) => [extra, msg].filter(Boolean).join(" ");
-      const answer = async (msg, action) => json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, ...(payload_add && action === "none" ? { audio: null } : await voice(msg)), timings: t });   // taps are silent and instant
+      const answer = async (msg, action, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, ...extra, ...(payload_add && action === "none" ? { audio: null } : await voice(msg)), timings: t });   // taps are silent and instant
       if (p.checkout) return pv.lines.length ? answer(withExtra(menu.payWhen === "after" ? P.sent(pv.total) : P.pay(pv.total)), "checkout") : reply(withExtra(P.empty));
       if (p.clear && !next.length) return answer(withExtra(P.cleared), "clear");
       // say what changed, not the whole order; read it all back only when asked
       const said = changes(P, cart, next), recap = p.recap ? (pv.lines.length ? P.recap(P.list(pv.lines.map((l) => lineText(l, true))), pv.total) : P.empty) : "";
-      const msg = [extra, said, recap, said && !recap && (next.length ? P.more[Math.floor(Math.random() * P.more.length)] : P.empty)].filter(Boolean).join(" ");
+      const brief = [extra, said, recap].filter(Boolean).join(" ");                 // what must be heard, without the closing question
+      const ask = said && !recap && (next.length ? (cart.length ? P.more[Math.floor(Math.random() * P.more.length)] : `${P.fix} ${P.more[0]}`) : P.empty);
+      const msg = [brief, ask].filter(Boolean).join(" ");
       if (!result.changed) return reply(msg || p.chat || P.unknown);
-      return answer(msg, "none");
+      return answer(msg, "none", { brief });
     }
 
     if (req.method === "POST" && url.pathname === "/api/checkout") {
@@ -177,6 +179,8 @@ async function app(req, res, url, role) {
 
     if (url.pathname === "/api/events") { res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive", ...CORS }); res.write("retry: 2000\n\n"); const t = cur(); t.clients.add(res); req.on("close", () => t.clients.delete(res)); return; }
     if (req.method === "POST" && url.pathname === "/api/soldout") { const { id, soldOut: v } = JSON.parse((await body(req)).toString()); const ok = setSoldOut(id, !!v); if (ok) emit("menu"); return json(res, ok ? 200 : 400, { ok }); }
+    // what changed by tapping, said aloud like a spoken change
+    if (req.method === "POST" && url.pathname === "/api/confirm") { const { before = [], cart = [], lang = "en-IN" } = JSON.parse((await body(req)).toString()); const text = changes(say(lang), before, cart); return json(res, 200, { text, audio: text ? await speak(text, lang) : null }); }
     if (req.method === "POST" && url.pathname === "/api/tts") { const { text, lang } = JSON.parse((await body(req)).toString()); return json(res, 200, { audio: await speak(String(text || "").slice(0, 300), lang || KITCHEN_LANG) }); }
 
     // ---- kitchen setup + chef devices

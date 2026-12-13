@@ -44,8 +44,15 @@ export function notices(P, turn, result) {
 export function changes(P, before, after) {
   const item = (id) => menu.items.find((i) => i.id === id), line = (c) => { const i = item(c.id); return lineText({ qty: c.qty, unit: i.unit, name: i.name, note: c.note }, true); };
   const old = new Map(before.map((c) => [c.id, c])), now = new Map(after.map((c) => [c.id, c]));
-  const added = after.filter((c) => item(c.id) && !old.has(c.id)).map(line);
-  const changed = after.filter((c) => item(c.id) && old.has(c.id) && (old.get(c.id).qty !== c.qty || old.get(c.id).note !== c.note)).map(line);
+  const amount = (c, qty) => lineText({ qty, unit: item(c.id).unit, name: item(c.id).name }, true);
+  const added = [], more = [], changed = [];
+  for (const c of after) {
+    const was = old.get(c.id);
+    if (!item(c.id)) continue;
+    if (!was) added.push(line(c));
+    else if (c.qty > was.qty) more.push(P.moreOf(amount(c, r2(c.qty - was.qty)), fmtQty(c.qty, item(c.id).unit, true)));    // what went in, and what that makes
+    else if (c.qty !== was.qty || c.note !== was.note) changed.push(line(c));
+  }
   const removed = before.filter((c) => item(c.id) && !now.has(c.id)).map((c) => item(c.id).name);
-  return [added.length && P.put(P.list(added)), changed.length && P.nowIs(P.list(changed)), removed.length && P.removed(P.list(removed))].filter(Boolean).join(" ");
+  return [added.length && P.put(P.list(added)), ...more, changed.length && P.nowIs(P.list(changed)), removed.length && P.removed(P.list(removed))].filter(Boolean).join(" ");
 }

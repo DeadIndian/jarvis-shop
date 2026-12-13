@@ -29,6 +29,9 @@ function CounterBody() {
   const [lang, setLang] = useState("en-IN"), [talk, setTalk] = useState<{ me?: boolean; text: string }[]>([]);
   const [phase, setPhase] = useState("idle"), [speaking, setSpeaking] = useState(false), greeting = useRef<{ text: string; audio: string | null } | null>(null);
   const hearing = useRef(false), waiting = useRef(0), placed = useRef(false);
+  // confirmations held back because the customer was speaking; they are said as soon as there is quiet
+  const unsaid = useRef<string[]>([]), lastId = useRef(""), tapped = useRef<{ before: CartItem[]; timer: number } | null>(null);
+  const [fresh, setFresh] = useState<string[]>([]), freshTimer = useRef(0);
   useEffect(() => watchSpeaking(setSpeaking), []);
   const [ready, setReady] = useState<Order[]>([]), [modal, setModal] = useState<Modal | null>(null), [checkingOut, setCheckingOut] = useState(false);
   const [table, setTable] = useState(""), [textOpen, setTextOpen] = useState(false), [text, setText] = useState("");
@@ -61,7 +64,22 @@ function CounterBody() {
     const card = scrollRef.current.querySelector(`[data-add="${CSS.escape(a.id)}"]`); if (card) scrollRef.current.scrollTop += card.getBoundingClientRect().top - a.top;
   }, [cart]);
 
+  // taps are confirmed too, once the finger has stopped
+  const confirmTaps = () => {
+    const t = (tapped.current ||= { before: cartRef.current, timer: 0 });
+    clearTimeout(t.timer);
+    t.timer = window.setTimeout(async () => {
+      tapped.current = null; mark(t.before, cartRef.current);
+      try {
+        const r = await post("/api/confirm", { before: t.before, cart: cartRef.current, lang });
+        if (!r.text) return;
+        addTalk({ text: r.text });
+        if (hearing.current || waiting.current) unsaid.current.push(r.text); else say(r.audio, r.text, lang);
+      } catch { /* the screen already shows it */ }
+    }, 800);
+  };
   const change = (id: string, delta: number) => {
+    confirmTaps();
     setCart((cur) => {
       const old = cur.find((c) => c.id === id), qty = Math.round(((old?.qty || 0) + delta) * 100) / 100;
       if (qty <= 0) return cur.filter((c) => c.id !== id);
@@ -98,18 +116,27 @@ function CounterBody() {
     const done = await run.finally(() => waiting.current--);
     return done ? done.again : false;
   }
+  // light up the lines that just changed, and remember the latest one for "remove that"
+  const mark = (before: CartItem[], after: CartItem[]) => {
+    const ids = after.filter((c) => { const was = before.find((b) => b.id === c.id); return !was || was.qty !== c.qty || was.note !== c.note; }).map((c) => c.id);
+    if (!ids.length) return;
+    lastId.current = ids[ids.length - 1]; setFresh(ids); clearTimeout(freshTimer.current); freshTimer.current = window.setTimeout(() => setFresh([]), 4000);
+  };
+  const sayUnsaid = () => { if (!unsaid.current.length) return; const text = unsaid.current.join(" "); unsaid.current = []; speakText(text, lang); };
   async function runTurn(payload: Dict) {
     if (payload.audio && placed.current) return null;                        // the order has gone: ignore trailing speech
     clear();
     const sent = cartRef.current, asked = performance.now();
-    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang, stream: canStream }); } catch { show("Can't reach the shop."); return null; }
+    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang, stream: canStream, last: lastId.current }); } catch { show("Can't reach the shop."); return null; }
     if (r.error) { show(r.error); return null; }
     if (payload.audio && !r.heard && !r.limited) return { again: true };     // only noise: keep listening
-    addTalk({ me: true, text: r.heard || "" }, { text: r.reply || "" }); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next);
+    addTalk({ me: true, text: r.heard || "" }, { text: r.reply || "" }); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next); mark(sent, next);
     if (r.limited) show(r.reply);
     scrollRef.current?.scrollTo({ top: 0 }); console.log(`reply in ${Math.round(performance.now() - asked)} ms`, r.timings);
     // never talk over the customer: if they have already said more, show this answer and speak the next one
-    if (!hearing.current && waiting.current === 1) say(r.audio, r.reply, l, r.audioUrl ? base() + r.audioUrl : undefined);
+    if (hearing.current || waiting.current > 1) { if (r.brief) unsaid.current.push(r.brief); }
+    else if (unsaid.current.length) { const text = [...unsaid.current, r.reply].join(" "); unsaid.current = []; speakText(text, l); }
+    else say(r.audio, r.reply, l, r.audioUrl ? base() + r.audioUrl : undefined);
     const ordering = r.action === "checkout" && next.some((c: CartItem) => item(c.id));
     if (ordering) { placed.current = true; await checkout(next, l); }
     return { again: !ordering && !r.limited };
@@ -136,7 +163,7 @@ function CounterBody() {
 
   const cartLines = (<>
           {lines.map((l) => (
-            <div key={l.id} className="card compact row cartline" style={{ flex: "none" }}>
+            <div key={l.id} className={`card compact row cartline ${fresh.includes(l.id) ? "fresh" : ""}`} style={{ flex: "none" }}>
               <div className="grow"><div className="label">{l.name}</div><button className="linebtn" onClick={() => editNote(l.id)}>{unitPrice(item(l.id)!)} · {l.note || "Add note"}</button></div>
               <div className="stepper"><button className="iconbtn" aria-label="Less" onClick={() => change(l.id, -(item(l.id)?.step || 1))}><Icon name="minus" /></button><b>{fmtQty(l.qty, l.unit)}</b><button className="iconbtn" aria-label="More" onClick={() => change(l.id, item(l.id)?.step || 1)}><Icon name="plus" /></button></div>
               <div className="amount">₹{l.amount}</div>
@@ -176,7 +203,7 @@ function CounterBody() {
         <div className="voicestate" aria-live="polite">{speaking ? "Speaking… talk to interrupt" : phase === "hearing" ? "I hear you…" : phase === "listening" ? "Listening…" : phase === "processing" ? "Thinking…" : ""}</div>
         <div className="dock">
           <button className="iconbtn" aria-label="Type instead of speaking" onClick={() => setTextOpen((o) => !o)}><Icon name="keyboard" /></button>
-          <MicButton id="mic" live onStart={greet} onPhase={(p) => { hearing.current = p === "hearing"; setPhase(p); }} onAudio={(audio) => turn({ audio })} onError={show} />
+          <MicButton id="mic" live onStart={greet} onPhase={(p) => { hearing.current = p === "hearing"; setPhase(p); if (p === "listening") sayUnsaid(); }} onAudio={(audio) => turn({ audio })} onError={show} />
           <button className="btn" id="checkout" disabled={!lines.length || checkingOut} onClick={() => checkout()}>{after ? "Send" : "Checkout"}</button>
         </div>
       </aside>

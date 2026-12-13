@@ -44,7 +44,7 @@ console.log("agent ok");
 // replies say what changed; small talk can never state a figure
 { const P = await import("../src/parser.js"), en = say("en-IN");
   assert.equal(P.changes(en, [{ id: "sugar", qty: 1 }], [{ id: "rice", qty: 2 }]), "Added 2 kilo Rice. Removed Sugar.");
-  assert.equal(P.changes(en, [{ id: "rice", qty: 2 }], [{ id: "rice", qty: 3 }]), "Okay, 3 kilo Rice now.");
+  assert.equal(P.changes(en, [{ id: "rice", qty: 2 }], [{ id: "rice", qty: 1 }]), "Okay, 1 kilo Rice now.");
   assert.equal(guard(JSON.stringify({ ops: [], chat: "Rice is 10 rupees today!" })).chat, "");
   assert.equal(guard(JSON.stringify({ ops: [], chat: "Hello! What can I get you?" })).chat, "Hello! What can I get you?"); }
 // a question never changes the order, even when the model says it should
@@ -53,3 +53,6 @@ console.log("agent ok");
   const q = await P.parse("Do you have milk?"); assert.deepEqual(q.ops, []); assert.deepEqual(q.priceAsked, ["milk"]);
   assert.equal((await P.parse("Do you have milk? Add one.")).ops.length, 1);
   globalThis.fetch = real; }
+// adding more of something says what went in and what that makes
+{ const P = await import("../src/parser.js");
+  assert.equal(P.changes(say("en-IN"), [{ id: "rice", qty: 2 }], [{ id: "rice", qty: 3 }]), "Added 1 kilo Rice more, 3 kilo in all."); }

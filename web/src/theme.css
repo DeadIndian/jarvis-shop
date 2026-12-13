@@ -171,6 +171,7 @@ dialog.alert .body { display: flex; flex-direction: column; gap: 16px; padding: 
 /* counter: bubble, cart, total bar, dock */
 .bubble { padding: 16px; border-radius: 18px; background: var(--container); border: 1px solid var(--line); border-left: 4px solid var(--primary); color: var(--fg); }
 .bubble .small { color: var(--muted); }
+.cartline.fresh { border-color: var(--primary); box-shadow: inset 0 0 0 2px var(--primary); animation: rise .25s ease-out; }
 .bubble.me { align-self: flex-end; max-width: 85%; border-left: 1px solid var(--line); background: transparent; color: var(--muted); }
 .voicestate { min-height: 1.4em; text-align: center; font-weight: 600; color: var(--muted); flex: none; }
 .stepper { display: flex; align-items: center; border-radius: 999px; background: var(--variant); }

@@ -6,7 +6,7 @@ import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
 import { base, get, post } from "../lib/api";
-import { say, speakText } from "../lib/audio";
+import { say, speakText, watchSpeaking } from "../lib/audio";
 import { fmtQty, unitPrice } from "../lib/units";
 import type { CartItem, Config, Dict, Eta, Line, MenuItem, Order, Queue } from "../lib/types";
 
@@ -26,7 +26,10 @@ function CounterBody() {
   // cartRef is the cart as it is right now, so a request never sends (or overwrites) an older one
   const cartRef = useRef<CartItem[]>([]), pending = useRef<Promise<unknown>>(Promise.resolve()), [cart, setCartState] = useState<CartItem[]>([]);
   const setCart = useCallback((u: CartItem[] | ((cur: CartItem[]) => CartItem[])) => { cartRef.current = typeof u === "function" ? u(cartRef.current) : u; setCartState(cartRef.current); }, []);
-  const [lang, setLang] = useState("en-IN"), [heard, setHeard] = useState(""), [reply, setReply] = useState("");
+  const [lang, setLang] = useState("en-IN"), [talk, setTalk] = useState<{ me?: boolean; text: string }[]>([]);
+  const [phase, setPhase] = useState("idle"), [speaking, setSpeaking] = useState(false), greeting = useRef<{ text: string; audio: string | null } | null>(null);
+  const hearing = useRef(false), waiting = useRef(0), placed = useRef(false);
+  useEffect(() => watchSpeaking(setSpeaking), []);
   const [ready, setReady] = useState<Order[]>([]), [modal, setModal] = useState<Modal | null>(null), [checkingOut, setCheckingOut] = useState(false);
   const [table, setTable] = useState(""), [textOpen, setTextOpen] = useState(false), [text, setText] = useState("");
   const scrollRef = useRef<HTMLElement>(null), anchor = useRef<{ id: string; top: number } | null>(null);
@@ -64,9 +67,18 @@ function CounterBody() {
       if (qty <= 0) return cur.filter((c) => c.id !== id);
       return old ? cur.map((c) => (c.id === id ? { ...c, qty } : c)) : [...cur, { id, qty }];
     });
-    setReply("");
   };
-  const reset = useCallback(() => { setCart([]); setHeard(""); setReply(""); setTable(""); }, [setCart]);
+  const reset = useCallback(() => { setCart([]); setTalk([]); setTable(""); }, [setCart]);
+  const addTalk = (...lines: { me?: boolean; text: string }[]) => setTalk((t) => [...t, ...lines.filter((l) => l.text)].slice(-4));
+  // the welcome is fetched ahead, so that it plays the moment the call starts
+  const shopName = cfg.menu.items.length ? cfg.menu.shop : "";
+  useEffect(() => {
+    if (!shopName) return;
+    const text = `Welcome to ${shopName}. What would you like?`;
+    import("../lib/call").then((c) => c.preloadCall(), () => {});
+    post("/api/tts", { text, lang: "en-IN" }).then((r) => (greeting.current = { text, audio: r.audio }), () => {});
+  }, [shopName]);
+  const greet = () => { placed.current = false; const g = greeting.current; if (g && !cartRef.current.length && !talk.length) { addTalk(g); say(g.audio, g.text, "en-IN"); } };
   const addDish = (m: MenuItem) => {
     const card = scrollRef.current?.querySelector(`[data-add="${CSS.escape(m.id)}"]`); if (card) anchor.current = { id: m.id, top: card.getBoundingClientRect().top };
     change(m.id, m.step || 1);
@@ -80,22 +92,26 @@ function CounterBody() {
   // one request at a time, in the order spoken: each sends the cart the one before it produced
   // Resolves when the reply arrives (it is then being spoken); false ends a live call (order placed, or something went wrong).
   async function turn(payload: Dict) {
+    waiting.current++;
     const run = pending.current.then(() => runTurn(payload)).catch(() => { show("Something went wrong. Please say it again."); return null; });
     pending.current = run;
-    const done = await run;
+    const done = await run.finally(() => waiting.current--);
     return done ? done.again : false;
   }
   async function runTurn(payload: Dict) {
+    if (payload.audio && placed.current) return null;                        // the order has gone: ignore trailing speech
     clear();
-    const sent = cartRef.current;
-    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang }); } catch { show("Can't reach the shop."); return null; }
+    const sent = cartRef.current, asked = performance.now();
+    let r; try { r = await post("/api/turn", { ...payload, cart: sent, lang, stream: canStream }); } catch { show("Can't reach the shop."); return null; }
     if (r.error) { show(r.error); return null; }
     if (payload.audio && !r.heard && !r.limited) return { again: true };     // only noise: keep listening
-    setHeard(r.heard || ""); setReply(r.reply || ""); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next);
+    addTalk({ me: true, text: r.heard || "" }, { text: r.reply || "" }); const l = r.lang || lang; setLang(l); const next = keepTaps(sent, cartRef.current, r.action === "clear" ? [] : r.cart || sent); setCart(next);
     if (r.limited) show(r.reply);
-    scrollRef.current?.scrollTo({ top: 0 }); say(r.audio, r.reply, l);
+    scrollRef.current?.scrollTo({ top: 0 }); console.log(`reply in ${Math.round(performance.now() - asked)} ms`, r.timings);
+    // never talk over the customer: if they have already said more, show this answer and speak the next one
+    if (!hearing.current && waiting.current === 1) say(r.audio, r.reply, l, r.audioUrl ? base() + r.audioUrl : undefined);
     const ordering = r.action === "checkout" && next.some((c: CartItem) => item(c.id));
-    if (ordering) await checkout(next, l);
+    if (ordering) { placed.current = true; await checkout(next, l); }
     return { again: !ordering && !r.limited };
   }
 
@@ -136,9 +152,9 @@ function CounterBody() {
             <button key={o.id} className={`chip ${owes ? "warning-tone" : "success-tone"}`} onClick={() => setModal({ k: "handover", order: o })}><Icon name="checkCircle" />#{o.number}{o.source === "phone" ? " 📞" : ""} ready{owes ? ` · collect ₹${o.total}` : ""}</button>); })}
         </div>
         <main className="scroll stack" id="cart" ref={scrollRef}>
-          {reply && <div className="bubble">{heard && <div className="small">“{heard}”</div>}<div>{reply}</div></div>}
+          {talk.map((t, i) => <div key={i} className={`bubble ${t.me ? "me" : ""}`}>{t.text}</div>)}
           <div className="stack cartInline">{cartLines}</div>
-          {!lines.length && !reply && <Hint first={cfg.menu.items[0]} />}
+          {!lines.length && !talk.length && <Hint first={cfg.menu.items[0]} />}
           {queue && queue.ahead > 0 && <div style={{ marginBottom: 8 }}><QueueChip q={queue} /></div>}
           <Menu items={cfg.menu.items} cart={cart} onAdd={addDish} />
         </main>
@@ -157,9 +173,10 @@ function CounterBody() {
           <button className={`btn tertiary sm ${lines.length ? "" : "hide"}`} onClick={reset}>Clear</button>
           <span className={`status info-tone ${after ? "" : "hide"}`}>Pay after</span>
         </div>
+        <div className="voicestate" aria-live="polite">{speaking ? "Speaking… talk to interrupt" : phase === "hearing" ? "I hear you…" : phase === "listening" ? "Listening…" : phase === "processing" ? "Thinking…" : ""}</div>
         <div className="dock">
           <button className="iconbtn" aria-label="Type instead of speaking" onClick={() => setTextOpen((o) => !o)}><Icon name="keyboard" /></button>
-          <MicButton id="mic" live onAudio={(audio) => turn({ audio })} onError={show} />
+          <MicButton id="mic" live onStart={greet} onPhase={(p) => { hearing.current = p === "hearing"; setPhase(p); }} onAudio={(audio) => turn({ audio })} onError={show} />
           <button className="btn" id="checkout" disabled={!lines.length || checkingOut} onClick={() => checkout()}>{after ? "Send" : "Checkout"}</button>
         </div>
       </aside>
@@ -181,6 +198,9 @@ function keepTaps(sent: CartItem[], now: CartItem[], answer: CartItem[]): CartIt
     return q > 0 ? [{ ...line, qty: q }] : [];
   });
 }
+
+// Safari will not play a reply that is still arriving, so it gets the whole clip
+const canStream = !/iPhone|iPad|iPod|^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 
 function Hint({ first }: { first?: MenuItem }) {
   if (!first) return null;

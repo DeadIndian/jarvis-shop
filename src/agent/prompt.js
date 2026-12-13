@@ -24,10 +24,14 @@ clear: true only if they want the whole order cancelled.
 checkout: true only if they say they are finished ("bas", "ante", "that's all") or ask for the bill.
 not_sold: things they asked for that are not on the menu, in English. Never substitute a related item: shampoo is not soap, so add nothing for it. Still apply every other change in the same sentence.
 price_asked: ids they ask the price or availability of. A question is not an order.
+recap: true if they ask what is in their order or what the total is.
+chat: only when nothing above applies (a greeting, thanks, small talk, "what do you have"): one short friendly sentence replying to them, in the reply language, like a shop assistant. Never say you added or changed anything, and give no numbers or prices. Otherwise "".
 Greetings and chatter change nothing.
 `.trim();
 
-export const user = (text, cart) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}${c.note ? ` (${String(c.note).slice(0, 60)})` : ""}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
+const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu" };
+export const user = (text, cart, lang) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}${c.note ? ` (${String(c.note).slice(0, 60)})` : ""}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
+Reply language: ${LANGUAGE[lang] || "English"}
 Customer: ${text}`;
 
 /** Strict schema: with constrained decoding the model cannot invent an item id or leave a field out. */
@@ -39,5 +43,6 @@ export function schema() {
     clear: { type: "boolean" }, checkout: { type: "boolean" },
     not_sold: { type: "array", items: { type: "string" } },
     price_asked: { type: "array", items: item },
+    recap: { type: "boolean" }, chat: { type: "string" },
   });
 }

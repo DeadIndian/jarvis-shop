@@ -41,3 +41,15 @@ globalThis.fetch = async () => ({ ok: false, status: 429 });
 assert.equal((await P.parse("two kilo rice")).via, "rules(fallback)");
 globalThis.fetch = realFetch;
 console.log("agent ok");
+// replies say what changed; small talk can never state a figure
+{ const P = await import("../src/parser.js"), en = say("en-IN");
+  assert.equal(P.changes(en, [{ id: "sugar", qty: 1 }], [{ id: "rice", qty: 2 }]), "Added 2 kilo Rice. Removed Sugar.");
+  assert.equal(P.changes(en, [{ id: "rice", qty: 2 }], [{ id: "rice", qty: 3 }]), "Okay, 3 kilo Rice now.");
+  assert.equal(guard(JSON.stringify({ ops: [], chat: "Rice is 10 rupees today!" })).chat, "");
+  assert.equal(guard(JSON.stringify({ ops: [], chat: "Hello! What can I get you?" })).chat, "Hello! What can I get you?"); }
+// a question never changes the order, even when the model says it should
+{ const P = await import("../src/parser.js"), real = globalThis.fetch; process.env.PARSER = "groq";
+  globalThis.fetch = async () => ({ ok: true, json: async () => ({ choices: [{ message: { content: model([["add", "milk", 1]]) } }] }) });
+  const q = await P.parse("Do you have milk?"); assert.deepEqual(q.ops, []); assert.deepEqual(q.priceAsked, ["milk"]);
+  assert.equal((await P.parse("Do you have milk? Add one.")).ops.length, 1);
+  globalThis.fetch = real; }

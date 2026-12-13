@@ -2,7 +2,7 @@
 import { menu } from "../orders.js";
 import { ACTIONS } from "./prompt.js";
 
-export const emptyTurn = () => ({ ops: [], clear: false, checkout: false, notSold: [], priceAsked: [] });
+export const emptyTurn = () => ({ ops: [], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "" });
 const r2 = (x) => Math.round(x * 100) / 100;
 
 export function guard(raw) {
@@ -27,7 +27,9 @@ export function guard(raw) {
   const notSold = (Array.isArray(o.not_sold) ? o.not_sold : []).map((s) => String(s).replace(/[^\p{L}\p{M}\p{N} '&-]/gu, "").trim().slice(0, 40)).filter(Boolean).slice(0, 5);
   // a stand-in the model added "for" something we do not sell (noted as that thing) is dropped
   const standIn = (x) => x.note && notSold.some((n) => n.toLowerCase().includes(x.note.toLowerCase()) || x.note.toLowerCase().includes(n.toLowerCase()));
-  return { ops: ops.filter((x) => !standIn(x)), clear: o.clear === true, checkout: o.checkout === true,
+  const chat = String(o.chat || "").trim().slice(0, 160);
+  return { recap: o.recap === true, chat: /[0-9₹]|rupee/i.test(chat) ? "" : chat,   // small talk may never state a figure
+    ops: ops.filter((x) => !standIn(x)), clear: o.clear === true, checkout: o.checkout === true,
     notSold,
     priceAsked: (Array.isArray(o.price_asked) ? o.price_asked : []).filter((id) => byId.has(id)).slice(0, 5) };
 }

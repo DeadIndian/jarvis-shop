@@ -33,3 +33,13 @@ export async function chat(messages) { // optional cloud parser
   if (!r.ok) throw new Error(`Chat ${r.status}: ${await r.text()}`);
   return ((await r.json()).choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
 }
+
+/** The same speech, as MP3 that starts arriving while the rest is still being generated. */
+export async function ttsStream(text, lang = "en-IN") {
+  if (!TTS_LANGS.has(lang)) lang = "en-IN";
+  const body = { text: text.slice(0, 900), target_language_code: lang, language_code: lang, model: "bulbul:v4-flash" };
+  if (process.env.TTS_SPEAKER) body.speaker = process.env.TTS_SPEAKER;
+  const r = await fetch(`${BASE}/text-to-speech/stream`, { method: "POST", headers: { "api-subscription-key": key(), "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(20000) });
+  if (!r.ok) throw new Error(`TTS ${r.status}: ${await r.text()}`);
+  return r.body;
+}

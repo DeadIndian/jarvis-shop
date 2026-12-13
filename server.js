@@ -1,8 +1,9 @@
 import http from "node:http";
 import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { extname } from "node:path";
-import { stt, tts, sarvamEnabled } from "./src/sarvam.js";
+import { stt, tts, ttsStream, sarvamEnabled } from "./src/sarvam.js";
 import { wavDuration } from "./src/audio.js";
 import { createQr, verifyPaid, isMock, isEmail, isRazorpay, payMode, checkoutInfo, payUrl } from "./src/pay.js";
 import { startMailWatcher } from "./src/bankmail.js";
@@ -16,7 +17,7 @@ import { lineText, unitPrice } from "./src/units.js";
 import { schedule, completeTask, transferTask, setOnline, freeChef, setKitchen, kitchenView, chefsView } from "./src/kitchen.js";
 import { facts, suggestions, briefing, answerRules, renderSuggestion, noHear, LANG_NAMES } from "./src/insights.js";
 import { ask, llmProvider } from "./src/llm.js";
-import { parse, applyTurn, notices, primary as parserName } from "./src/parser.js";
+import { parse, applyTurn, notices, changes, primary as parserName } from "./src/parser.js";
 import { fmtClock } from "./src/telephony.js";
 import { recentSms, smsProvider } from "./src/sms.js";
 import { say, replyLang } from "./src/phrases.js";
@@ -25,11 +26,28 @@ import { queue as planQueue } from "./src/plan.js";
 import { attachVoice, handlePhoneTool } from "./src/voice.js";
 import { handleWhatsApp, notifyPaid, notifyReady, whatsappEnabled } from "./src/whatsapp.js";
 
-const types = { ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };
+const types = { ".json": "application/json", ".woff2": "font/woff2", ".ico": "image/x-icon", ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".mjs": "text/javascript", ".wasm": "application/wasm", ".onnx": "application/octet-stream", ".webmanifest": "application/manifest+json" };
 const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "Content-Type, Authorization", "Access-Control-Allow-Methods": "GET,POST,OPTIONS" };
 const json = (res, code, obj) => { res.writeHead(code, { "Content-Type": "application/json", ...CORS }); res.end(JSON.stringify(obj)); };
 const body = (req) => new Promise((ok, no) => { const c = []; let n = 0; req.on("data", (d) => { n += d.length; if (n > 8e6) { no(new Error("request too large")); req.destroy(); } else c.push(d); }); req.on("end", () => ok(Buffer.concat(c))); req.on("error", no); });
 const speak = async (text, lang) => { if (!sarvamEnabled() || !allowed("tts")) return null; try { const a = await tts(text, replyLang(lang)); track("tts", text.length); return a; } catch (e) { console.warn(e.message); return null; } };
+// Spoken replies the web counter plays while they are still being generated: it gets a one-off address for the audio.
+const speeches = new Map();
+const speechUrl = (text, lang) => {
+  if (!sarvamEnabled() || !allowed("tts")) return null;
+  track("tts", text.length);
+  const id = randomUUID(); speeches.set(id, { text, lang: replyLang(lang) }); setTimeout(() => speeches.delete(id), 60000).unref();
+  return "/api/speech/" + id;
+};
+async function sendSpeech(res, id) {
+  const s = speeches.get(id); if (!s) return json(res, 404, { error: "expired" });
+  try {
+    const stream = await ttsStream(s.text, s.lang);
+    res.writeHead(200, { "Content-Type": "audio/mpeg", "Cache-Control": "no-store", ...CORS });
+    for await (const chunk of stream) { if (res.destroyed) return; res.write(chunk); }   // interrupted: stop fetching
+    res.end();
+  } catch (e) { console.warn(e.message); if (res.headersSent) res.destroy(); else json(res, 502, { error: "speech failed" }); }
+}
 // speech-to-text with the shop's daily quota and usage metering
 const listen = async (b64) => { if (!sarvamEnabled()) { const e = new Error("Voice key not set. Please type or tap instead."); e.noKey = true; throw e; } const buf = Buffer.from(b64, "base64"); const seconds = wavDuration(buf); if (!seconds) { const e = new Error("Recording was too short or invalid. Hold the microphone button a little longer and try again."); e.invalidAudio = true; throw e; } if (!allowed("stt")) { const e = new Error("daily voice limit reached - please type or tap instead"); e.limited = true; throw e; } track("stt"); track("sttSec", Math.round(seconds)); return stt(buf); };
 const KITCHEN_LANG = process.env.KITCHEN_LANG || "en-IN";
@@ -68,20 +86,24 @@ async function app(req, res, url, role) {
 
     // One customer turn: audio(wav b64) | text -> updated cart + spoken reply
     if (req.method === "POST" && url.pathname === "/api/turn") {
-      const { text: typed, audio, cart = [], lang: hint, add: payload_add } = JSON.parse((await body(req)).toString());
+      const { text: typed, audio, cart = [], lang: hint, add: payload_add, stream } = JSON.parse((await body(req)).toString());
       const t = {}; let text = typed || "", lang = hint || "en-IN";
       if (audio) { const s = Date.now(); let r; try { r = await listen(audio); } catch (e) { if (!e.limited && !e.invalidAudio && !e.noKey) throw e; return json(res, 200, { heard: "", reply: e.invalidAudio ? say(lang).noAudio : e.message, lang, cart, ...pricedView(cart), audio: null, action: "none", limited: !!e.limited, timings: t }); } text = r.text; lang = r.lang || lang; t.stt = Date.now() - s; }
       const P = say(lang);
-      const reply = async (msg, extra = {}) => { const s = Date.now(); const a = await speak(msg, lang); t.tts = Date.now() - s; return json(res, 200, { heard: text, reply: msg, lang, cart, ...pricedView(cart), audio: a, timings: t, ...extra }); };
+      const voice = async (msg) => { const s = Date.now(); const out = stream ? { audio: null, audioUrl: speechUrl(msg, lang) } : { audio: await speak(msg, lang) }; t.tts = Date.now() - s; if (audio) console.log(`turn: stt ${t.stt} ms, understand ${t.parse ?? 0} ms, speech ${stream ? "streamed" : t.tts + " ms"}`); return out; };
+      const reply = async (msg, extra = {}) => json(res, 200, { heard: text, reply: msg, lang, cart, ...pricedView(cart), ...(await voice(msg)), timings: t, ...extra });
       if (!text && !payload_add) return reply(P.unknown);
-      const p = payload_add ? { ops: [{ action: "add", id: payload_add.id, qty: payload_add.qty, note: "" }], clear: false, checkout: false, notSold: [], priceAsked: [], via: "tap", ms: 0 } : await parse(text, cart); t.parse = p.ms;
+      const p = payload_add ? { ops: [{ action: "add", id: payload_add.id, qty: payload_add.qty, note: "" }], clear: false, checkout: false, notSold: [], priceAsked: [], recap: false, chat: "", via: "tap", ms: 0 } : await parse(text, cart, lang); t.parse = p.ms;
       Object.assign(t, { via: p.via });
       const result = applyTurn(cart, p), next = result.cart, pv = pricedView(next), extra = notices(P, p, result), withExtra = (msg) => [extra, msg].filter(Boolean).join(" ");
-      const answer = async (msg, action) => { const s = Date.now(); const a = payload_add && action === "none" ? null : await speak(msg, lang); t.tts = Date.now() - s; return json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, audio: a, timings: t }); };   // taps are silent and instant
+      const answer = async (msg, action) => json(res, 200, { heard: text, reply: msg, lang, cart: next, ...pv, action, ...(payload_add && action === "none" ? { audio: null } : await voice(msg)), timings: t });   // taps are silent and instant
       if (p.checkout) return pv.lines.length ? answer(withExtra(menu.payWhen === "after" ? P.sent(pv.total) : P.pay(pv.total)), "checkout") : reply(withExtra(P.empty));
       if (p.clear && !next.length) return answer(withExtra(P.cleared), "clear");
-      if (!result.changed) return reply(extra || P.unknown);
-      return answer(withExtra(next.length ? P.added(pv.lines.map((l) => lineText(l, true)).join(", "), pv.total) : P.empty), "none");
+      // say what changed, not the whole order; read it all back only when asked
+      const said = changes(P, cart, next), recap = p.recap ? (pv.lines.length ? P.recap(P.list(pv.lines.map((l) => lineText(l, true))), pv.total) : P.empty) : "";
+      const msg = [extra, said, recap, said && !recap && (next.length ? P.more[Math.floor(Math.random() * P.more.length)] : P.empty)].filter(Boolean).join(" ");
+      if (!result.changed) return reply(msg || p.chat || P.unknown);
+      return answer(msg, "none");
     }
 
     if (req.method === "POST" && url.pathname === "/api/checkout") {
@@ -237,7 +259,7 @@ if (!hasBuild) console.warn("web/dist is missing: run `npm run build:web` (or `n
 async function serveStatic(res, pathname) {
   if (pathname.includes("..")) return json(res, 400, {});
   if (!hasBuild) return json(res, 404, { error: "web app not built: run npm run build:web" });
-  const send = (file, buf) => { res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream", "Cache-Control": file.startsWith("/assets/") ? "public, max-age=31536000, immutable" : "no-cache" }); res.end(buf); };
+  const send = (file, buf) => { res.writeHead(200, { "Content-Type": types[extname(file)] || "application/octet-stream", "Cache-Control": file.startsWith("/assets/") ? "public, max-age=31536000, immutable" : file.startsWith("/vad/") ? "public, max-age=86400" : "no-cache" }); res.end(buf); };
   const path = pathname === "/" ? "/index.html" : pathname;
   try { return send(path, await readFile(new URL("." + path, WEB))); }
   catch (e) {
@@ -371,6 +393,7 @@ async function gateway(req, res) {
   try {
     if (p === "/api/health") return json(res, 200, { ok: true, multi: isMulti(), shopsLoaded: tenants.size });
     if (p === "/api/mode") return json(res, 200, { multi: isMulti(), types: Object.values(profiles).map((x) => ({ id: x.id, label: x.label })), demo: demoOn() ? { code: DEMO.code, pin: DEMO.pin } : null });
+    if (req.method === "GET" && p.startsWith("/api/speech/")) return await sendSpeech(res, p.slice(12));   // the address itself is the key: an audio player sends no headers
     if (p.startsWith("/phone/")) return await handlePhoneTool(req, res, voiceHooks);
     if (p.startsWith("/pay/")) return await payRoute(req, res, p);
     if (p.startsWith("/api/self/")) return await selfRoute(req, res, p);

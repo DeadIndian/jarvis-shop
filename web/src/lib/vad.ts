@@ -1,5 +1,5 @@
 // Decides, from the loudness of each slice of microphone audio, when someone has started and finished speaking.
-export const VAD = { minLevel: 0.012, overNoise: 2.5, calibrateMs: 200, maxNoise: 0.02, startMs: 120, endMs: 1300, giveUpMs: 8000, maxMs: 28000 };
+export const VAD = { minLevel: 0.012, overNoise: 2.5, calibrateMs: 200, maxNoise: 0.02, startMs: 120, endMs: 1000, giveUpMs: 8000, maxMs: 28000 };
 export type Heard = "waiting" | "speaking" | "done" | "nothing";
 
 export function endpointer(o = VAD) {

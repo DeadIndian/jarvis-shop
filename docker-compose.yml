@@ -11,6 +11,8 @@ services:
     environment:
       PORT: "3000"
       DATA_DIR: /app/data
+      # The bundled database below. It is not published outside this compose network.
+      DATABASE_URL: postgres://chitragupta:${POSTGRES_PASSWORD:-chitragupta}@db:5432/chitragupta
       # Many shops, each with its own shop code and owner PIN. Put TENANCY=single in .env for one shop without codes.
       TENANCY: ${TENANCY:-multi}
       # A ready-made test shop (code ZQ8N3B, owner PIN 123456) with sample orders. Put DEMO_SHOP=0 in .env to leave it out.
@@ -18,8 +20,26 @@ services:
     # Phone orders with VOICE_PORT=3001 also need that port published: add "3001:3001" under ports.
     volumes:
       - shopdata:/app/data
+    depends_on:
+      db:
+        condition: service_healthy
     init: true
+    restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: chitragupta
+      POSTGRES_DB: chitragupta
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-chitragupta}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chitragupta -d chitragupta"]
+      interval: 3s
+      retries: 30
     restart: unless-stopped
 
 volumes:
   shopdata:
+  pgdata:

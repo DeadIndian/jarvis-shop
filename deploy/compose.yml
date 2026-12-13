@@ -1,5 +1,5 @@
-# The laptop deployment: the same image as the Arena 21 server, on the same port (3100), with a snapshot of Arena 21's
-# data and settings from deploy/arena21/ (git-ignored; fetch it with ./deploy/laptop.sh pull).
+# The laptop deployment (demoshop.golla.in): the app on port 3100 and its own Postgres. Settings and keys come from
+# deploy/arena21/ (git-ignored): env and data/ are copied from Arena 21 by ./laptop.sh pull, db.env is made by ./laptop.sh up.
 name: chitragupta-laptop
 services:
   app:
@@ -8,15 +8,38 @@ services:
     image: chitragupta:laptop
     container_name: chitragupta-laptop
     env_file:
-      - arena21/env                 # Arena 21's .env: keys, shop codes, PUBLIC_URL
+      - arena21/env                 # Arena 21's .env: keys and shop codes
+      - arena21/db.env              # DATABASE_URL
     environment:
       PORT: "3100"
       DATA_DIR: /app/data
       TENANCY: multi
       DEMO_SHOP: "1"                # shows the test shop (ZQ8N3B / 123456) on the welcome screen
+      PUBLIC_URL: https://demoshop.golla.in
     ports:
       - "127.0.0.1:3100:3100"       # only the tunnel (and you) can reach it
     volumes:
       - ./arena21/data:/app/data:z  # :z lets SELinux (Fedora) allow the container to write here
+    depends_on:
+      db:
+        condition: service_healthy
     init: true
     restart: unless-stopped
+
+  db:
+    image: postgres:17-alpine
+    container_name: chitragupta-laptop-db
+    env_file:
+      - arena21/db.env              # POSTGRES_PASSWORD
+    environment:
+      POSTGRES_USER: chitragupta
+      POSTGRES_DB: chitragupta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chitragupta -d chitragupta"]
+      interval: 3s
+      retries: 30
+    restart: unless-stopped
+volumes:
+  pgdata:

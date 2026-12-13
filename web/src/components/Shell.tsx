@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Banner, ROLES, type Tone } from "./ui";
 import { Icon } from "./Icon";
-import { get, openEvents, setRole, setServer, ls } from "../lib/api";
+import { get, openEvents, setRole, setServer, ls, signedInUser } from "../lib/api";
 import { Empty } from "./ui";
 import { replayTour } from "../lib/tour";
-import { useEnterRole } from "../lib/session";
+import { useEnterRole, useSignOut } from "../lib/session";
 import type { Dict, Role } from "../lib/types";
 import { nextTheme, setTheme, themeMode } from "../lib/theme";
 import { useNavigate } from "react-router-dom";
@@ -28,7 +28,7 @@ export function Shell({ role, className = "", children }: { role: Role; classNam
   const api = useMemo(() => ({ show, clear, setShop }), [show, clear]);
   const online = useCallback((ok: boolean) => setOffline(!ok), []);
   // this tab uses this role's token. Opening a role by its address with no sign-in yet goes through the same shop code / PIN step as the switcher.
-  const enter = useEnterRole(), [ready, setReady] = useState(false);
+  const enter = useEnterRole(), signOut = useSignOut(), [ready, setReady] = useState(false), staff = signedInUser();
   const unlock = useCallback(async () => {
     try { const m = await get("/api/mode"); ls.set("multi", m.multi ? "1" : "0"); } catch { /* offline: fall through with what we know */ }
     if (ls.get("multi") !== "1" || ls.get("tok_" + role)) { setRole(role); setReady(true); return; }
@@ -44,7 +44,7 @@ export function Shell({ role, className = "", children }: { role: Role; classNam
           {offline && <Banner text="Offline. Trying to reconnect..." tone="warning" />}
           {msg && <Banner text={msg.text} tone={msg.tone} action="OK" onAction={clear} />}
         </div>
-        {ready ? children(api) : <div className="scroll"><Empty icon={ROLES[role].icon} title={`${ROLES[role].label} needs a sign-in`} body={role === "owner" ? "Enter the owner PIN to open sales, menu and settings." : "Join the shop to open this screen."}><button className="btn" onClick={unlock}>{role === "owner" ? "Enter PIN" : "Join the shop"}</button></Empty></div>}
+        {ready ? children(api) : staff && !ls.get("tok_" + role) ? <div className="scroll"><Empty icon={ROLES[role].icon} title={`${ROLES[role].label} isn't part of your role`} body={`You are signed in as ${staff.name}. Ask the owner if you need this screen.`}><button className="btn" onClick={signOut}>Sign in as someone else</button></Empty></div> : <div className="scroll"><Empty icon={ROLES[role].icon} title={`${ROLES[role].label} needs a sign-in`} body={role === "owner" ? "Enter the owner PIN to open sales, menu and settings." : "Join the shop to open this screen."}><button className="btn" onClick={unlock}>{role === "owner" ? "Enter PIN" : "Join the shop"}</button></Empty></div>}
       </div>
     </OnlineCtx.Provider></Ctx.Provider>
   );

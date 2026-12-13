@@ -215,8 +215,28 @@ Each run writes fresh orders, dated up to today, into `demo-data/` or `demo-kira
 `data/` folder is not touched.
 
 ### Data storage
-There is no database. Orders and shops are saved as JSON files in `data/` (in Docker, the `shopdata` volume), written
-through `src/store.js` so a database can replace it later. See [docs/SCALING.md](docs/SCALING.md).
+Shops, staff accounts, orders, payments and the activity trail are stored in Postgres. `docker compose up` starts one for
+you. Elsewhere, set `DATABASE_URL`; without it, local development and tests use an embedded Postgres in `data/pg` (a
+development dependency, so it is not there after `npm ci --omit=dev`). The server holds shop state in memory and writes it
+behind, so run one server per database. See [docs/SCALING.md](docs/SCALING.md).
+
+Sign-in is built in, with no outside service: passwords are stored as salted scrypt hashes, and each sign-in gets a random
+session token, stored only as a hash, that can be revoked.
+
+## Accounts and roles
+
+The owner creates a sign-in with the shop, then adds people under Owner → Team. Staff sign in with the shop code, a username
+and a password.
+
+| Role | Can |
+|---|---|
+| Owner | everything, including staff, security, shop settings and the activity trail |
+| Manager | orders, kitchen setup, menu, sales and order history |
+| Counter | take orders, take payment, hand over |
+| Kitchen | see and finish tasks, mark items sold out, take payment on hand-over |
+
+Owner → History lists every order with its status, timeline and who handled it, a payments ledger, and a CSV download.
+Shared counter or kitchen phones can also join with just the shop code; the owner switches that off under Owner → Shop.
 
 ### Phone orders
 The owner forwards missed calls to the voice agent's number. The agent uses three tools on this server (`get_menu`,

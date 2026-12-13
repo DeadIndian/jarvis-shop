@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { Banner, Choice, ROLES, copyText, shareCode } from "../components/ui";
 import { Icon, Logo } from "../components/Icon";
 import { PinPad, type PinPadHandle } from "../components/PinPad";
-import { base, get, ls, post, setServer } from "../lib/api";
+import { base, get, ls, post, setRole as keepRole, setServer, signedInUser, startUserSession } from "../lib/api";
 import { startTour, type Step } from "../lib/tour";
 import { useEnterRole, useSignOut } from "../lib/session";
 import type { Role } from "../lib/types";
 
 interface Mode { multi: boolean; types: { id: string; label: string }[]; demo?: { code: string; pin: string } }
-type Screen = { s: "welcome"; problem?: string } | { s: "roles" } | { s: "setup" } | { s: "join" } | { s: "type"; sel?: string } | { s: "details"; profile: string } | { s: "ready"; shop: { name: string; code: string } };
+type Screen = { s: "welcome"; problem?: string } | { s: "roles" } | { s: "setup" } | { s: "signin" } | { s: "join" } | { s: "type"; sel?: string } | { s: "details"; profile: string } | { s: "ready"; shop: { name: string; code: string } };
 
 const INTRO: Step[] = [
   { title: "Welcome", body: "Chitragupta takes shop orders by voice. First, let's sign this device in to a shop. It takes under a minute." },
@@ -70,7 +70,8 @@ export function Onboarding() {
       {screen.s !== "welcome" && <BrandPanel />}
       {screen.s === "welcome" && <Welcome problem={screen.problem} demo={mode?.demo} onStart={() => (screen.problem ? location.reload() : mode?.multi ? go({ s: "setup" }) : go({ s: "roles" }))} />}
       {screen.s === "roles" && mode && <Roles mode={mode} shopName={shopName} back={mode.multi ? null : () => go({ s: "welcome" })} onSetup={() => go({ s: "setup" })} />}
-      {screen.s === "setup" && <Setup back={() => go({ s: "welcome" })} onJoin={() => go({ s: "join" })} onCreate={() => go({ s: "type" })} />}
+      {screen.s === "setup" && <Setup back={() => go({ s: "welcome" })} onSignIn={() => go({ s: "signin" })} onJoin={() => go({ s: "join" })} onCreate={() => go({ s: "type" })} />}
+      {screen.s === "signin" && <SignIn back={() => go({ s: "setup" })} />}
       {screen.s === "join" && mode && <Join mode={mode} back={() => go({ s: "setup" })} />}
       {screen.s === "type" && mode && <ShopType types={mode.types} sel={screen.sel} back={() => go({ s: "setup" })} onPick={(sel) => go({ s: "type", sel })} onNext={(profile) => go({ s: "details", profile })} />}
       {screen.s === "details" && <Details profile={screen.profile} back={() => go({ s: "type", sel: screen.profile })} onDone={(shop) => go({ s: "ready", shop })} />}
@@ -149,23 +150,49 @@ function Roles({ mode, shopName, back, onSetup }: { mode: Mode; shopName: string
   async function pick(role: Role) { const e = await enter(role); if (e) { if (/unknown shop/.test(e)) { ls.del("code"); onSetup(); } setErr(e); } }
   return (
     <Frame title="What will this device do?" subtitle={(shopName ? shopName + ". " : "") + "You can switch any time from the top corner."} back={back} step={[2, 2]} err={err}
-      footer={joined ? <button className="btn tertiary block" onClick={signOut}>Leave this shop</button> : <button className="btn tertiary block" onClick={changeServer}>Change server</button>}>
-      <div className="stack">{(Object.entries(ROLES) as [Role, (typeof ROLES)[Role]][]).map(([k, r]) => <Choice key={k} id={k} title={r.label} body={r.blurb} icon={r.icon} onClick={() => pick(k)} />)}</div>
+      footer={joined ? <button className="btn tertiary block" onClick={signOut}>{signedInUser() ? "Sign out" : "Leave this shop"}</button> : <button className="btn tertiary block" onClick={changeServer}>Change server</button>}>
+      <div className="stack">{(Object.entries(ROLES) as [Role, (typeof ROLES)[Role]][]).filter(([k]) => !signedInUser() || ls.get("tok_" + k)).map(([k, r]) => <Choice key={k} id={k} title={r.label} body={r.blurb} icon={r.icon} onClick={() => pick(k)} />)}</div>
     </Frame>
   );
 }
 
-function Setup({ back, onJoin, onCreate }: { back: () => void; onJoin: () => void; onCreate: () => void }) {
+function Setup({ back, onSignIn, onJoin, onCreate }: { back: () => void; onSignIn: () => void; onJoin: () => void; onCreate: () => void }) {
   useGuide("setup", [
-    { sel: '[data-choice="join"]', title: "Joining a shop?", body: "Choose this if the owner already set the shop up. Ask them for the <b>shop code</b>." },
-    { sel: '[data-choice="create"]', title: "Owner? Create one", body: "Pick a shop type, name it and set an <b>owner PIN</b>. You get a code to share with your team." },
+    { sel: '[data-choice="signin"]', title: "Working in a shop?", body: "Sign in with the username and password the owner gave you, and the <b>shop code</b>." },
+    { sel: '[data-choice="create"]', title: "Owner? Create one", body: "Pick a shop type, name it and make your own sign-in. You get a code to share with your team." },
   ]);
   return (
     <Frame title="Set up this device" subtitle="Join a shop that already exists, or create a new one." back={back} step={[2, 4]} footer={<button className="btn tertiary block" onClick={changeServer}>Change server</button>}>
       <div className="stack">
-        <Choice id="join" title="Join a shop" body="Enter the shop code from the owner" icon="people" onClick={onJoin} />
-        <Choice id="create" title="Create a shop" body="Pick a type, name it, set an owner PIN" icon="store" onClick={onCreate} />
+        <Choice id="signin" title="Sign in" body="Shop code, your username and password" icon="people" onClick={onSignIn} />
+        <Choice id="join" title="Shared phone or owner PIN" body="A counter or kitchen phone used by several people" icon="counter" onClick={onJoin} />
+        <Choice id="create" title="Create a shop" body="Pick a type, name it, make your sign-in" icon="store" onClick={onCreate} />
       </div>
+    </Frame>
+  );
+}
+
+/** Where each role lands after signing in: managers work from the owner screen, with fewer things on it. */
+const home = (role: string): Role => (role === "manager" ? "owner" : (role as Role));
+
+function SignIn({ back }: { back: () => void }) {
+  const nav = useNavigate();
+  const [code, setCode] = useState(ls.get("code") || ""), [username, setUsername] = useState(""), [password, setPassword] = useState(""), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault(); setErr(""); setBusy(true);
+    const c = code.trim().toUpperCase();
+    let r; try { r = await post("/api/login", { code: c, username: username.trim(), password }); } catch { r = { error: "Can't reach the shop." }; }
+    if (r.error) { setErr(r.error); setBusy(false); return; }
+    ls.set("code", c); startUserSession(r); keepRole(home(r.role)); nav("/" + home(r.role));
+  }
+  return (
+    <Frame title="Sign in" subtitle="Ask the owner for the shop code and your sign-in." back={back} err={err}>
+      <form className="stack" onSubmit={submit}>
+        <label className="field"><span>Shop code</span><input id="code" required maxLength={8} autoComplete="off" autoCapitalize="characters" style={{ textTransform: "uppercase", letterSpacing: 4 }} value={code} onChange={(e) => setCode(e.target.value)} /></label>
+        <label className="field"><span>Username</span><input required maxLength={30} autoCapitalize="none" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
+        <label className="field"><span>Password</span><input type="password" required autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        <button className="btn block" disabled={busy}>Sign in</button>
+      </form>
     </Frame>
   );
 }
@@ -214,19 +241,23 @@ function ShopType({ types, sel, back, onPick, onNext }: { types: Mode["types"]; 
 }
 
 function Details({ profile, back, onDone }: { profile: string; back: () => void; onDone: (shop: { name: string; code: string }) => void }) {
+  const [ownerName, setOwnerName] = useState(""), [username, setUsername] = useState(""), [password, setPassword] = useState("");
   const [name, setName] = useState(""), [pin, setPin] = useState(""), [again, setAgain] = useState(""), [key, setKey] = useState(""), [needKey, setNeedKey] = useState(false), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
-  const ok = name.trim().length >= 2 && /^\d{4,6}$/.test(pin) && pin === again && (!needKey || key.trim().length > 0);
-  useGuide("createDetails", [{ sel: "#pin", title: "Choose an owner PIN", body: "4 to 6 digits. It protects sales and settings, and you'll need it to open Owner on any device. Remember it." }]);
+  const ok = name.trim().length >= 2 && ownerName.trim().length >= 2 && /^[a-z0-9._-]{3,30}$/i.test(username.trim()) && password.length >= 8 && /^\d{4,6}$/.test(pin) && pin === again && (!needKey || key.trim().length > 0);
+  useGuide("createDetails", [{ sel: "#pin", title: "Choose an owner PIN", body: "4 to 6 digits. You type it on a counter phone to approve a hand-over without the pickup code." }]);
   async function create() {
     setErr(""); setBusy(true);
-    let r; try { r = await post("/api/shops", { name, profile, pin, key: key.trim() || undefined }); } catch (e) { r = { error: (e as Error).message }; }
+    let r; try { r = await post("/api/shops", { name, profile, pin, ownerName, username: username.trim(), password, key: key.trim() || undefined }); } catch (e) { r = { error: (e as Error).message }; }
     if (r.error) { if (/invite key/i.test(r.error)) setNeedKey(true); setErr(r.error); setBusy(false); return; }
-    ["counter", "kitchen"].forEach((k) => ls.del("tok_" + k)); ls.set("code", r.shop.code); ls.set("tok_owner", r.token); onDone(r.shop);
+    ls.set("code", r.shop.code); startUserSession(r); onDone(r.shop);
   }
   const pinField = (id: string, label: string, v: string, set: (s: string) => void) => <label className="field"><span>{label}</span><input id={id} type="password" inputMode="numeric" maxLength={6} autoComplete="off" value={v} onChange={(e) => set(e.target.value)} /></label>;
   return (
-    <Frame title="Name it and set a PIN" subtitle="The owner PIN protects sales and settings." back={back} step={[4, 4]} err={err} footer={<button className="btn block" disabled={!ok || busy} onClick={create}>Create shop</button>}>
+    <Frame title="Your shop and your sign-in" subtitle="Staff get their own sign-ins later, from Owner → Team." back={back} step={[4, 4]} err={err} footer={<button className="btn block" disabled={!ok || busy} onClick={create}>Create shop</button>}>
       <label className="field"><span>Shop name</span><input id="nm" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="field"><span>Your name</span><input maxLength={40} autoComplete="name" value={ownerName} onChange={(e) => setOwnerName(e.target.value)} /></label>
+      <label className="field"><span>Username (3 or more letters or numbers)</span><input maxLength={30} autoCapitalize="none" autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} /></label>
+      <label className="field"><span>Password (at least 8 characters)</span><input type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></label>
       {pinField("pin", "Owner PIN (4-6 digits)", pin, setPin)}{pinField("again", "Repeat PIN", again, setAgain)}
       {needKey && <label className="field"><span>Invite key (this server only lets invited owners create shops)</span><input id="key" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} /></label>}
     </Frame>
@@ -235,9 +266,9 @@ function Details({ profile, back, onDone }: { profile: string; back: () => void;
 
 function Ready({ shop }: { shop: { name: string; code: string } }) {
   const enter = useEnterRole(), [note, setNote] = useState("");
-  useGuide("ready", [{ sel: ".codecard", title: "Share this code", body: "Counter and kitchen phones join with it. Only you need the PIN." }]);
+  useGuide("ready", [{ sel: ".codecard", title: "Share this code", body: "Staff type it when they sign in." }]);
   return (
-    <Frame title={`${shop.name} is ready`} subtitle="Use this code on the counter and kitchen phones." footer={<button className="btn block" onClick={() => enter("owner")}>Open my shop</button>}
+    <Frame title={`${shop.name} is ready`} subtitle="Staff sign in with this code and their own username." footer={<button className="btn block" onClick={() => enter("owner")}>Open my shop</button>}
       err="">
       <div className="card navy codecard"><div className="small muted">Shop code</div><div className="display">{shop.code}</div></div>
       <div className="row">

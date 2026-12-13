@@ -29,8 +29,20 @@ export const setRole = (role: string) => { ls.set("role", role); try { sessionSt
 const roleNow = () => { try { return sessionStorage.getItem("role") || ls.get("role") || ""; } catch { return ""; } };
 export const token = () => ls.get("tok_" + roleNow()) || "";
 const hdr = (extra: Dict = {}) => { const t = token(); return t ? { ...extra, Authorization: "Bearer " + t } : extra; };
+// which permission a screen needs. A signed-in person's one session opens every screen their role allows.
+const SCREENS: Record<string, string> = { counter: "orders:take", kitchen: "kitchen:work", owner: "history:view" };
+export const signedInUser = (): { name: string; username: string } | null => { try { return JSON.parse(ls.get("user") || "null"); } catch { return null; } };
+export function startUserSession(r: { token: string; permissions: string[]; user: unknown }) {
+  Object.keys(SCREENS).forEach((k) => (r.permissions.includes(SCREENS[k]) ? ls.set("tok_" + k, r.token) : ls.del("tok_" + k)));
+  ls.set("user", JSON.stringify(r.user));
+}
+function ended() {                                        // the server no longer knows this session: forget it everywhere it was used
+  const gone = token(); if (!gone) return;
+  ["counter", "kitchen", "owner"].forEach((k) => { if (ls.get("tok_" + k) === gone) ls.del("tok_" + k); });
+  if (signedInUser() && !["counter", "kitchen", "owner"].some((k) => ls.get("tok_" + k))) ls.del("user");
+}
 async function done(r: Response) {
-  if (r.status === 401) { ls.del("tok_" + roleNow()); if (location.pathname !== "/") location.href = "/?pick"; }
+  if (r.status === 401) { ended(); if (location.pathname !== "/") location.href = "/?pick"; }
   return r.json();
 }
 export const get = <T = any>(u: string): Promise<T> => fetch(base() + u, { headers: hdr() }).then(done);
@@ -46,6 +58,6 @@ export function openEvents(on: (e: Dict) => void, online?: (ok: boolean) => void
 }
 
 export function clearSession() {
-  ["code", "role", "tok_counter", "tok_kitchen", "tok_owner", "kwho"].forEach(ls.del);
+  ["code", "role", "user", "tok_counter", "tok_kitchen", "tok_owner", "kwho"].forEach(ls.del);
   try { sessionStorage.removeItem("role"); } catch { /* ignore */ }
 }

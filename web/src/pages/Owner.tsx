@@ -5,15 +5,16 @@ import { Art, Empty, Skeleton, Status, copyText, shareCode } from "../components
 import { Icon } from "../components/Icon";
 import { MicButton } from "../components/MicButton";
 import { useTour } from "../lib/useTour";
-import { base, get, post } from "../lib/api";
+import { base, get, ls, post } from "../lib/api";
+import { HistoryTab } from "./History";
+import { AccountCard, SecurityCard, StaffAccounts } from "./Staff";
 import { say } from "../lib/audio";
-import { useSignOut } from "../lib/session";
 import { fmtQty } from "../lib/units";
 import { APP_VERSION } from "../lib/types";
 import type { Chef, Dict, MenuItem } from "../lib/types";
 
-type Tab = "today" | "menu" | "team" | "shop";
-const TABS: [Tab, string, string][] = [["today", "Today", "home"], ["menu", "Menu", "box"], ["team", "Team", "people"], ["shop", "Shop", "store"]];
+type Tab = "today" | "history" | "menu" | "team" | "shop";
+const TABS: [Tab, string, string][] = [["today", "Today", "home"], ["history", "History", "owner"], ["menu", "Menu", "box"], ["team", "Team", "people"], ["shop", "Shop", "store"]];
 const LANGS: [string, string][] = [["en-IN", "English"], ["hi-IN", "हिन्दी"], ["te-IN", "తెలుగు"]], UNITS = ["plate", "piece", "cup", "glass", "packet", "kg", "litre"];
 const Q: Record<string, string[]> = { "en-IN": ["How much did I sell today?", "What should I prepare tomorrow?", "Which item sells most?", "When is it busiest?"], "hi-IN": ["आज कितनी कमाई हुई?", "कल क्या तैयार करूं?", "सबसे ज़्यादा क्या बिकता है?"], "te-IN": ["ఈరోజు ఎంత సంపాదించాను?", "రేపు ఏమి సిద్ధం చేయాలి?", "ఏది ఎక్కువ అమ్ముడవుతుంది?"] };
 const initialTab = (): Tab => (TABS.some(([id]) => id === location.hash.slice(1)) ? (location.hash.slice(1) as Tab) : "today");
@@ -24,6 +25,9 @@ function OwnerBody() {
   const { show, setShop } = useShell();
   const [tab, setTab] = useState<Tab>(initialTab()), [P, setP] = useState<Dict>({ words: {}, shops: [] }), [items, setItems] = useState<MenuItem[]>([]), [loaded, setLoaded] = useState(false);
   const [bump, setBump] = useState(0);   // server events nudge the visible tab to reload
+  const [perms, setPerms] = useState<string[] | null>(null);   // null = a single-shop server, where everything is open
+  useEffect(() => { if (ls.get("multi") === "1") get("/api/me").then((m) => m.permissions && setPerms(m.permissions)).catch(() => {}); }, []);
+  const may = (p: string) => !perms || perms.includes(p), accounts = ls.get("multi") === "1";
   const loadShop = useCallback(async () => {
     try { const c = await get("/api/config"); setP(c.profile); setItems(c.menu.items); setShop(c.menu.shop); setLoaded(true); } catch { show("Can't reach the shop."); }
   }, [setShop, show]);
@@ -40,9 +44,10 @@ function OwnerBody() {
     <>
       <main className="scroll" id="scroll">
         {tab === "today" && <Today pack={pack} bump={bump} />}
+        {tab === "history" && <HistoryTab bump={bump} activity={may("audit:view")} />}
         {tab === "menu" && <MenuTab items={items} pack={pack} reload={loadShop} setItems={setItems} />}
-        {tab === "team" && <Team P={P} items={items} pack={pack} bump={bump} reload={loadShop} />}
-        {tab === "shop" && <ShopTab P={P} pack={pack} reload={loadShop} />}
+        {tab === "team" && <div className="stack loose">{accounts && may("staff:manage") && <section className="stack"><StaffAccounts /></section>}<Team P={P} items={items} pack={pack} bump={bump} reload={loadShop} /></div>}
+        {tab === "shop" && <ShopTab P={P} pack={pack} reload={loadShop} settings={may("shop:settings")} security={accounts && may("staff:manage")} />}
       </main>
       <nav className="tabs" id="tabs">{TABS.map(([id, label, ic]) => <button key={id} className={tab === id ? "on" : ""} onClick={() => pick(id)}><span><Icon name={ic} /></span>{label}</button>)}</nav>
     </>
@@ -265,8 +270,8 @@ function ChefSheet({ chef, K, items, pack, staff, onClose, onPut }: { chef: Chef
 }
 
 // ---- Shop
-function ShopTab({ P, pack, reload }: { P: Dict; pack: boolean; reload: () => void }) {
-  const { show } = useShell(), { confirm } = useDialogs(), signOut = useSignOut(), [info, setInfo] = useState<Dict | null>(null);
+function ShopTab({ P, pack, reload, settings, security }: { P: Dict; pack: boolean; reload: () => void; settings: boolean; security: boolean }) {
+  const { show } = useShell(), { confirm } = useDialogs(), [info, setInfo] = useState<Dict | null>(null);
   const load = useCallback(async () => { try { await reload(); const i = await get("/api/shop-info?origin=" + encodeURIComponent(location.origin)); if (i.error) throw new Error(i.error); setInfo(i); } catch (e) { show("Failed: " + (e as Error).message); } }, [reload, show]);
   useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
   if (!info) return <section className="stack"><Skeleton /></section>;
@@ -287,7 +292,7 @@ function ShopTab({ P, pack, reload }: { P: Dict; pack: boolean; reload: () => vo
       {p && <div className="card stack tight"><h3 className="label">📞 Phone orders</h3><p className="muted">Callers who reach this number are answered by an AI assistant that takes their order for pickup. Orders show on the counter and kitchen marked 📞, pay at pickup.</p>
         <div><div className="small muted">Assistant number</div><div className="title">{p.number}</div></div><p>Send your unanswered calls to it by dialing a code from the shop SIM:</p>
         {dial("Turn on (no answer)", p.on)}{dial("Also when busy", p.busy)}{dial("Turn off forwarding", p.off)}<p className="small muted">Forwarding charges follow your SIM plan.</p></div>}
-      <SelfOrderCard info={info} onSaved={load} />
+      {settings && <><SelfOrderCard info={info} onSaved={load} />
       {P.fulfil !== "instant" && <QueueCard info={info} pack={pack} onSaved={load} />}
       <div><h3 className="label">Shop type</h3><div className="stack tight">{(P.shops || []).map((x: Dict) => <button key={x.id} className={`chip ${x.id === P.id ? "on" : ""}`} onClick={async () => {
         if (x.id === P.id) return;
@@ -296,10 +301,11 @@ function ShopTab({ P, pack, reload }: { P: Dict; pack: boolean; reload: () => vo
       {P.fulfil !== "instant" && <div><h3 className="label">When customers pay</h3><div className="stack tight">
         {([["before", "Pay first", "The order is placed and the kitchen starts only after the payment is confirmed."], ["after", "Pay after", "The order goes to the kitchen at once. The customer pays when it is ready."]] as const).map(([k, t, d]) =>
           <button key={k} className={`chip ${P.payWhen === k ? "on" : ""}`} aria-pressed={P.payWhen === k} onClick={async () => { if (P.payWhen !== k && await save(show, "/api/shop/pay-when", { payWhen: k })) load(); }}>{P.payWhen === k && <Icon name="check" />}{t}</button>)}</div>
-        <p className="small muted" style={{ marginTop: 8 }}>{P.payWhen === "after" ? "The order goes to the kitchen at once. The customer pays when it is ready." : "The order is placed and the kitchen starts only after the payment is confirmed."} Change it when no orders are open.</p></div>}
+        <p className="small muted" style={{ marginTop: 8 }}>{P.payWhen === "after" ? "The order goes to the kitchen at once. The customer pays when it is ready." : "The order is placed and the kitchen starts only after the payment is confirmed."} Change it when no orders are open.</p></div>}</>}
+      {security && <SecurityCard />}
       {L && <p className="small muted">Today: voice {t.stt || 0}/{L.stt} · speech {t.tts || 0}/{L.tts} characters · model {t.llm || 0}/{L.llm}</p>}
       <p className="small muted">Server: {base() || location.origin} · app version {APP_VERSION}</p>
-      <button className="btn secondary block" onClick={async () => { if (await confirm("Disconnect?", "You'll need the shop code (and owner PIN) to come back.", "Disconnect")) signOut(); }}>Disconnect this device</button>
+      <AccountCard />
     </section>
   );
 }

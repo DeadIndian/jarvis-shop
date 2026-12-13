@@ -7,7 +7,8 @@ import { menu, orders, priceCart, isOut } from "../orders.js";
 import { estimateCart, queueSummary } from "../eta.js";
 import { guard } from "./guard.js";
 import { applyTurn, notices, changes } from "./cart.js";
-import { ACTIONS } from "./prompt.js";
+import { ACTIONS, LANGUAGE } from "./prompt.js";
+import { chatMessage } from "../sarvam.js";
 import { llmGate } from "../limiter.js";
 import { allowed, track } from "../usage.js";
 import { primary } from "../parser.js";
@@ -16,7 +17,6 @@ import { groq, groqKeys } from "../groq.js";
 export const agentEnabled = () => process.env.AGENT !== "off" && primary() !== "rules" && !!(groqKeys().length || process.env.SARVAM_API_KEY);
 
 const MAX_ROUNDS = 4, CALL_MS = 8000, TURN_MS = 12000, KEEP = 8;
-const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu", "ta-IN": "Tamil", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi", "od-IN": "Odia" };
 
 // The same for every turn of a shop, so that the provider can cache it. Everything that changes goes in the last message.
 const system = () => `You are the voice order taker at "${menu.shop}", a ${menu.parserRole || "shop order"} counter. You are talking aloud with one customer. Their words reach you as English text (translated from English, Hindi or Telugu), so expect small mishearings.
@@ -97,13 +97,7 @@ function run(name, args, d, ctx, turn) {
 // ---- models. English goes to Groq first (every key and model, see ../groq.js), Indian languages to Sarvam first: it writes
 // them far better. Either one covers for the other.
 const groqRequest = (messages) => (model) => ({ temperature: 0.2, max_completion_tokens: 2000, reasoning_effort: model.startsWith("openai/") ? "low" : "none", messages, tools: tools() });
-async function sarvam(messages, ms) {
-  const r = await fetch((process.env.SARVAM_URL || "https://api.sarvam.ai/v1") + "/chat/completions", { method: "POST", signal: AbortSignal.timeout(ms),
-    headers: { "Content-Type": "application/json", "api-subscription-key": process.env.SARVAM_API_KEY },
-    body: JSON.stringify({ model: "sarvam-105b", temperature: 0.2, max_tokens: 1000, reasoning_effort: null, messages, tools: tools() }) });
-  if (!r.ok) throw new Error(`sarvam ${r.status}`);
-  return { message: (await r.json()).choices?.[0]?.message, model: "sarvam-105b" };
-}
+const sarvam = async (messages, ms) => ({ message: await chatMessage(messages, { temperature: 0.2, max_tokens: 1000, reasoning_effort: null, tools: tools() }, ms), model: "sarvam-105b" });
 async function ask(lang, messages, deadline) {
   const left = () => Math.min(CALL_MS, deadline - Date.now());
   const all = [groqKeys().length && (() => groq(groqRequest(messages), { total: left() })), process.env.SARVAM_API_KEY && (() => sarvam(messages, left()))].filter(Boolean);

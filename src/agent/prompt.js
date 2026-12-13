@@ -39,7 +39,7 @@ answer: only when the order was just read back and they were asked whether to pl
 Greetings and chatter change nothing.
 `.trim();
 
-const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu", "ta-IN": "Tamil", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi", "od-IN": "Odia" };
+export const LANGUAGE = { "en-IN": "English", "hi-IN": "Hindi", "te-IN": "Telugu", "ta-IN": "Tamil", "kn-IN": "Kannada", "ml-IN": "Malayalam", "mr-IN": "Marathi", "bn-IN": "Bengali", "gu-IN": "Gujarati", "pa-IN": "Punjabi", "od-IN": "Odia" };
 export const user = (text, cart, lang, before, asked) => `Cart: ${cart.length ? cart.map((c) => `${c.id}=${c.qty}${c.note ? ` (${String(c.note).slice(0, 60)})` : ""}`).join(", ") : "empty"}${cart.length ? `\n"it" = ${cart.at(-1).id}` : ""}
 Reply language: ${LANGUAGE[lang] || "English"}
 ${before ? `A moment ago they said "${before.text}" and were asked "${before.question}" Nothing was done about it yet, so if this is the answer, put both together.\n` : ""}${asked ? "The order above was just read back to them with the total, and they were asked: \"Shall I place the order?\"\n" : ""}Customer: ${text}`;
